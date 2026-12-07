@@ -14,7 +14,7 @@ Everything that runs on the RaveBSD server. Plain Node 24 ES modules, no framewo
 | `rename.js` | Naming templates (`{author}/{title} ({year}).{ext}`). Pure functions with no Node APIs, because the page imports the same file (served as `/js/rename.js`) for live previews. `safeSegment()` keeps scraped names from climbing out of the shelf folder. |
 | `browser.js` | Optional background Chromium (Playwright) with one persistent profile in the data folder. Used for sites behind bot checks and for the Verify view, where a person passes a check through screenshots. Fails soft: without Playwright every function returns null or false. |
 | `netguard.js` | `fetchPublic()`: links scraped off other sites (covers, files) may only reach public addresses, checked again on every redirect, so a listing cannot point the server at the owner's router or other containers. |
-| `slum.js` | Reads open-slum.org (the Shadow Library Uptime Monitor) every 30 minutes and orders mirrors by status. Local health still has the last word. |
+| `slum.js` | Reads open-slum.org's `status.json` (the Shadow Library Uptime Monitor) every 30 minutes and orders mirrors by status; its HTML page is the fallback. Sites are keyed by SLUM's ids, which are RaveBSD's (`libgen`, `annas`, `zlibrary`); Anna's file servers are kept apart in `downloadHosts`. Local health still has the last word. |
 | `qbit.js` | qBittorrent Web API v2 client: log in, add a magnet in RaveBSD's category, read progress, remove, map paths between containers. |
 | `vpn.js` | Gluetun control server: is the tunnel up, exit IP and place, switch exit. `vpnBlocks()` pauses searching and downloading when the tunnel drops (if the owner asked for that). |
 | `zip.js` | Store-only zip writer (an audiobook folder is saved to a device as one file) and a bounded, traversal-safe `extractZip` (audiobooks that arrive zipped). No ZIP64, so nothing over 4 GB. |
@@ -26,6 +26,10 @@ Everything that runs on the RaveBSD server. Plain Node 24 ES modules, no framewo
 3. `/api/session`, `/api/login`, `/api/logout` and `/api/setup` are always open. Page files are static. Before setup is done, only what the setup page calls answers (`SETUP_OPEN`), so an upgraded 1.x install's logins stay out of reach.
 4. Non-admins may only reach the routes in `OPEN` (server.js). Everything else is admin only. `/api/v1/*` needs an `X-API-Key` whenever keys are in use, unless the caller has a signed-in session; it answers CORS preflights (`API_CORS`).
 5. `/search/*`, `/resolve`, `/dl/*`, `/torrent` and `/api/v1/search` go to `sources.js`. Search answers can come from the 10-minute cache, so every JSON answer is rewritten on the way out (`jobs.liveMarks`): "On the shelf", the job and the file name are always current, and a visitor only sees their own books marked.
+
+## Source states
+
+`runFullSearch` records each source's last answer in `sourceHealth` (`ok`, `timeout`, `error`, `unavailable`, `blocked`), and `libraryStatus()` in server.js turns that into what Settings shows. A source signals a state through the array it returns: `Object.assign([], { unavailable: true })` when a bot check waits for a person (shown as "Needs a human"), plus `blocked: true` when the site answers this network with a placeholder instead of itself (LibGen's "Welcome to nginx!" page, `isPlaceholderPage`). Blocked is not something a person can pass, so it never points at the Verify view. Zero hits is a plain `[]`.
 
 ## What keeps it safe
 

@@ -5,9 +5,9 @@ Plain Node scripts using `node:assert`. No test framework, no network (the acces
 | File | What it checks |
 | --- | --- |
 | `syntax.test.mjs` | Every file in `public/js/` and `src/` parses (`node --check`). The server serves page scripts as they are, so this catches typos before a browser does. |
-| `sources.test.mjs` | Pure helpers in `src/sources.js`: size parsing (including RoyalLib's Cyrillic units), relevance and ranking with author words, mirror ordering and hedged mirror fetches, timeouts and caching, User-Agent mode, advanced search options. |
+| `sources.test.mjs` | Pure helpers in `src/sources.js`: size parsing (including RoyalLib's Cyrillic units), relevance and ranking with author words and Swedish small words, mirror ordering and hedged mirror fetches, timeouts and caching, User-Agent mode, advanced search options. Parsers against saved pages in `fixtures/`: LibGen rows (covers, series, editions, articles) and its placeholder page, Z-Library cards, RoyalLib formats, Internet Archive file choice. |
 | `rename.test.mjs` | Naming templates in `src/rename.js`: tokens, empty tokens dropping their brackets, author name order, junk tags, unsafe characters and path climbing. |
-| `slum.test.mjs` | Reading SLUM's status page and ordering mirrors by it (`src/slum.js`). |
+| `slum.test.mjs` | Reading SLUM's status feed and, as the fallback, its page (trimmed live copies in `fixtures/`), and ordering mirrors by them (`src/slum.js`). |
 | `netguard.test.mjs` | Private, loopback, link-local, carrier-grade NAT and IPv6 forms are refused; public addresses pass (`src/netguard.js`). |
 | `zip.test.mjs` | A folder zipped by `zipFolder` unpacks with `extractZip`, and an entry naming a path outside the folder is skipped (`src/zip.js`). |
 | `access.test.mjs` | The three access modes end to end: who may reach which route, sign-in, visitors' own shelves, shared copies, quotas and expiry. |
@@ -15,5 +15,5 @@ Plain Node scripts using `node:assert`. No test framework, no network (the acces
 ## How the tests are written
 
 - One file per module, named `<module>.test.mjs`, each listed in the `test` script in `package.json`.
-- Pure functions are tested directly. Scraper tests hold a small sample of the site's HTML and check what the parser returns, so no test calls a live site.
+- Pure functions are tested directly. Scraper tests hold a small sample of the site's HTML and check what the parser returns, so no test calls a live site. Samples longer than a few lines live in `fixtures/`, trimmed from a saved live page, with a comment at the top saying where and when it came from (and what was made up, if anything).
 - Tests that touch settings or the shelf set `DATA_DIR` to a fresh temporary folder before importing `src/` modules, as `access.test.mjs` does.
