@@ -166,6 +166,13 @@ console.log('sources.js module shape: ok');
     assert.equal(relevance({ title: 'Dune', author: 'Frank Herbert' }, 'dune frank herbert'), 1);
     assert.equal(relevanceBand({ title: 'The Dune Encyclopedia', author: 'Willis McNelly' }, 'dune frank herbert'), 1);
     assert.equal(relevance({ title: 'Les Misérables' }, 'les miserables'), 1);
+    // Swedish small words do not count either, accents or not: "och", "på", "är", "det".
+    assert.equal(relevance({ title: 'Samhället' }, 'och samhället'), 1);
+    assert.equal(relevance({ title: 'Makt i Sverige' }, 'makt och demokrati i sverige'), 2 / 3);
+    assert.equal(relevance({ title: 'Livet på landet' }, 'livet pa landet'), 1);
+    assert.equal(relevanceBand({ title: 'Vad är det som gäller' }, 'vad är det som gäller'), 3);
+    // Words that are also English stay meaningful: "till" in "Till We Have Faces".
+    assert.equal(relevance({ title: 'We Have Faces' }, 'till we have faces') < 1, true);
     // Round-robin by source only inside a group: the second group never comes before the first.
     const list = [{ source: 'A', g: 3 }, { source: 'A', g: 3 }, { source: 'B', g: 3 }, { source: 'C', g: 1 }];
     assert.deepEqual(interleaveGroups(list, r => r.g).map(r => r.source), ['A', 'B', 'A', 'C']);

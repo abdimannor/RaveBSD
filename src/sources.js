@@ -330,7 +330,10 @@ const normText = t => (t || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').
 // How well a result matches the search, from 0 to 1: the share of the search's meaningful words found in
 // the title, author or series. Small words ("the", "for", "is") don't count, accents are ignored and a plural
 // matches its singular, so "the word for world is forest" needs word, world and forest.
-const STOP = new Set('a an and the of for to in on at by with from is are was be or as it its his her de la le les el los las del der die das und et y du des un une'.split(' '));
+// Swedish: only words that are not also English, French, Spanish or Dutch words ("en", "de" and "till" are), and
+// written as fold() leaves them, without accents ("på" is "pa", "är" is "ar", "för" is "for").
+const STOP = new Set(('a an and the of for to in on at by with from is are was be or as it its his her de la le les el los las del der die das und et y du des un une'
+    + ' och ett pa som att ar det').split(' '));
 const fold = t => normText(String(t || '').normalize('NFD').replace(/\p{M}/gu, ''));
 const stem = w => (w.length > 3 ? w.replace(/(?:es|s)$/, '') : w);
 function queryWords(q) {
