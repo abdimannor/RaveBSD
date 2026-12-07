@@ -19,7 +19,7 @@ const SRC_INFO = {
     openstax: ['Free textbooks', '#B7A4FF'], libretexts: ['Free textbooks and course pages', '#A8F0FF'], memoryoftheworld: ['eBooks', '#FF9FE8'], royallib: ['eBooks', '#FFC070'],
     audiobookbay: ['Audiobooks · magnet links', '#2EE6F6'], librivox: ['Audiobooks · volunteer recordings', '#FFB4A2'], audiobooksbee: ['Audiobooks · download pages', '#8FD0FF'],
 };
-const STATE_TEXT = { ok: ['Answering', '#5EEAB4'], slow: ['Slow on the last search', '#FFD54A'], error: ['Failed on the last search', '#FF8A65'], needsHuman: ['Needs a human', '#FFD54A'], off: ['Switched off', '#C9C5F2'], guest: ['Working as a guest', '#5EEAB4'] };
+const STATE_TEXT = { ok: ['Answering', '#5EEAB4'], slow: ['Slow on the last search', '#FFD54A'], error: ['Failed on the last search', '#FF8A65'], needsHuman: ['Needs a human', '#FFD54A'], blocked: ['Refuses this network: it sends a placeholder page', '#FF8A65'], off: ['Switched off', '#C9C5F2'], guest: ['Working as a guest', '#5EEAB4'] };
 const TOKEN_COLOURS = ['#8FD0FF', '#FFB4A2', '#B7A4FF', '#FFD54A', '#FF9FE8', '#5EEAB4', '#A8F0FF'];
 const PILL_COLOURS = ['#FFB4A2', '#8FD0FF', '#B7A4FF', '#5EEAB4', '#FFD54A', '#FF9FE8', '#FFC070', '#A8F0FF'];
 

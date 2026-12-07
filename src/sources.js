@@ -30,7 +30,7 @@
 import { browserGet, browserFetch, browserAvailable, verifyWindowOpen } from './browser.js';
 import { slumOrder } from './slum.js';
 import { LANGS, langOf } from './lang.js';
-import { stripHtml } from './entities.js';
+import { stripHtml, decodeEntities } from './entities.js';
 
 const CORS = {
     'Access-Control-Allow-Origin':  '*',
@@ -104,10 +104,17 @@ async function orderedMirrors(service, staticList) {
     return rankMirrors(slumOrder(service, staticList), hostHealth);
 }
 
+// Some networks get a server's stock "Welcome to nginx!" page instead of LibGen (641 bytes on every mirror at
+// once, seen 2026-12-07). It is not an outage and not a bot check: nothing on this side gets past it, so the
+// source shows as blocked instead of "found nothing". jobs.js can use the same test on downloads.
+export const isPlaceholderPage = t => typeof t === 'string' && t.length < 2048 && /<title>\s*Welcome to nginx!?\s*<\/title>/i.test(t);
+const PLACEHOLDER_REASON = 'placeholder page instead of the site (refused for this network)';
+
 // Asks mirrors for the same page, `hedge` at a time, best first, and returns the first good response.
-// validate(text) returns true (good), 'challenged' (a bot check page, not an outage) or false.
+// validate(text) returns true (good), 'challenged' (a bot check page, not an outage), 'blocked' (the site
+// answers this network with a placeholder instead of itself) or false.
 // Slower requests are not cancelled, they just time out. Resolves { mirror, text }, or
-// { mirror: null, challengedAll } when none worked.
+// { mirror: null, challengedAll, blockedAll } when none worked.
 export function fetchFirstValid(mirrors, buildUrl, validate, { ms = 7000, hedge = 2, headers = {} } = {}) {
     const attempt = async m => {
         const t0 = Date.now(), host = m.replace(/^https:\/\//, '');
@@ -116,12 +123,13 @@ export function fetchFirstValid(mirrors, buildUrl, validate, { ms = 7000, hedge 
             const text = await res.text();
             const v = validate(text, res);
             if (v === true) noteHost(host, true, Date.now() - t0);
+            else if (v === 'blocked') noteHost(host, false, 0, PLACEHOLDER_REASON);
             else if (v !== 'challenged') noteHost(host, false, 0, `HTTP ${res.status}, ${text.length} bytes: ${text.slice(0, 120).replace(/\s+/g, ' ')}`);
             return { v, text };
         } catch (e) { noteHost(host, false, 0, `${e && e.name || 'error'} after ${Date.now() - t0}ms: ${String(e && e.message || e).slice(0, 80)}`); return { v: false }; }
     };
     return new Promise(resolve => {
-        let next = 0, active = 0, tried = 0, challenged = 0, done = false;
+        let next = 0, active = 0, tried = 0, challenged = 0, blocked = 0, done = false;
         const launch = () => {
             if (next >= mirrors.length) return false;
             const m = mirrors[next++];
@@ -131,11 +139,12 @@ export function fetchFirstValid(mirrors, buildUrl, validate, { ms = 7000, hedge 
                 if (done) return;
                 if (r.v === true) { done = true; return resolve({ mirror: m, text: r.text }); }
                 if (r.v === 'challenged') challenged++;
-                if (!launch() && active === 0) { done = true; resolve({ mirror: null, challengedAll: tried > 0 && challenged === tried }); }
+                if (r.v === 'blocked') blocked++;
+                if (!launch() && active === 0) { done = true; resolve({ mirror: null, challengedAll: tried > 0 && challenged === tried, blockedAll: tried > 0 && blocked === tried }); }
             });
             return true;
         };
-        if (!mirrors.length) return resolve({ mirror: null, challengedAll: false });
+        if (!mirrors.length) return resolve({ mirror: null, challengedAll: false, blockedAll: false });
         for (let i = 0; i < hedge && launch(); i++);
     });
 }
@@ -240,17 +249,44 @@ export function parseFilesizeBytes(numStr, unitStr) {
     return u === 'g' ? n * 1e9 : u === 'm' ? n * 1e6 : n * 1e3;
 }
 
-// LibGen's title cell packs the series, edition, ISBNs, a format badge and (for comics) image sizes into one
-// <td>. This pulls the ISBN out (it is shown in the description line), drops the badge and size noise,
-// splits the rest on <br> and removes repeats (the series and the title often say the same thing).
+// LibGen's title cell packs the series, title, edition, ISBNs, a format badge and (for comics) image sizes into
+// one <td>: <b>SERIES 12</b><br><a href="edition.php?id=..">TITLE <i>EDITION</i></a><br><a ..>ISBNs</a>.
+// The title is the text of the first edition.php link that has any, without its <i>edition</i>. The series is
+// the bold line before it, its volume number kept apart, so a file is named "Orality and Literacy", not
+// "New accents (Routledge (Firm)) · Orality and Literacy". Articles put the journal in the bold line (a
+// series.php link, then the issue) and read "Book || Chapter": the chapter is the title, the book the series.
 // title="..." attributes are stripped first because they can contain a literal "<br>".
-function parseLibgenTitleCell(titleCell) {
-    let isbn = '';
-    const isbnMatch = titleCell.match(/<font color="green">\s*([^<]+)<\/font>/i);
-    if (isbnMatch) isbn = isbnMatch[1].split(';')[0].trim();
+// "Edition" alone only at the end ("First U.S. edition", "Kindle Edition"): "The Cambridge Edition of the Works
+// of Joseph Conrad" is a series.
+const EDITION_LINE = /\b(?:\d+(?:st|nd|rd|th)|anniversary|revised|new|enlarged)\b[^;]*\bed(?:ition|\.|\b)|\bedition\.?$/i;
+export function parseLibgenTitleCell(titleCell) {
+    const cell = String(titleCell || '').replace(/\stitle="[^"]*"/gi, '');
+    // The green lines are ISBNs or, for articles, a DOI.
+    const greens = [...cell.matchAll(/<font color="green">\s*([^<]+)<\/font>/gi)].map(m => m[1].trim());
+    const isbn = (greens.find(g => !/^doi:/i.test(g)) || '').split(';')[0].trim();
+    const doi = (greens.find(g => /^doi:/i.test(g)) || '').replace(/^doi:\s*/i, '');
 
-    const cleaned = titleCell
-        .replace(/\stitle="[^"]*"/gi, '')
+    const linkRe = /<a\b[^>]*href="[^"]*edition\.php\?id=\d+[^"]*"[^>]*>([\s\S]*?)<\/a>/gi;
+    for (const m of cell.matchAll(linkRe)) {
+        if (/<font color="green">/i.test(m[1])) continue; // the ISBN and DOI lines link to the same page
+        const ed = m[1].match(/<i>([\s\S]*?)<\/i>\s*$/i);
+        const text = strip(m[1].replace(/<i>[\s\S]*?<\/i>\s*$/i, ''));
+        if (!text) continue; // a journal's issue link inside the bold line, or a cover image
+        let { series, seriesIndex, edition } = libgenSeriesLine(cell.slice(0, m.index));
+        if (ed && strip(ed[1])) edition = strip(ed[1]);
+        let title = text;
+        const parts = text.split(/\s*\|\|\s*/);
+        if (parts.length > 1) {
+            title = parts.slice(1).join(' ') || parts[0];
+            if (parts[1]) { series = parts[0]; seriesIndex = ''; }
+        }
+        // Many entries repeat the title as the series ("The Hobbit 1" over "The Hobbit"): that is no series.
+        if (series && fold(series) === fold(title)) { series = ''; seriesIndex = ''; }
+        return { title, series, seriesIndex, edition, isbn, doi };
+    }
+
+    // A layout without an edition link: the old way, every line of the cell joined, repeats dropped.
+    const cleaned = cell
         .replace(/<nobr>[\s\S]*?<\/nobr>/gi, '')
         .replace(/<font size=1[^>]*>[\s\S]*?<\/font>/gi, '')
         .replace(/<font color="green">[\s\S]*?<\/font>/gi, '');
@@ -268,7 +304,27 @@ function parseLibgenTitleCell(titleCell) {
         segments.push(t);
     });
 
-    return { title: segments.join(' · '), isbn };
+    return { title: segments.join(' · '), series: '', seriesIndex: '', edition: '', isbn, doi };
+}
+
+// The bold line above a LibGen title: "Mnemosyne Supplements 298", "<a series.php>Sophia Studies</a> №6",
+// "<a series.php>Journal</a><a edition.php><i>2006 vol. 18</i></a> pp.89—103" (an article), and sometimes an
+// edition statement ("30th anniversary ed.; 3rd ed") where a series would be.
+function libgenSeriesLine(before) {
+    const none = { series: '', seriesIndex: '', edition: '' };
+    const b = before.match(/<b>([\s\S]*?)<\/b>/i);
+    if (!b) return none;
+    const seriesLink = b[1].match(/<a\b[^>]*href="[^"]*series\.php[^"]*"[^>]*>([\s\S]*?)<\/a>/i);
+    if (seriesLink) {
+        const rest = strip(b[1].replace(/<a\b[\s\S]*?<\/a>/gi, ''));
+        const num = rest.match(/^(?:№|#|no\.?|vol\.?|volume)?\s*(\d{1,4}[a-z]?)$/i);
+        return { series: strip(seriesLink[1]), seriesIndex: num ? num[1] : '', edition: '' };
+    }
+    const line = strip(b[1]).split(';')[0].trim();
+    if (!line) return none;
+    if (EDITION_LINE.test(line)) return { ...none, edition: line };
+    const m = line.match(/^(.*?)[\s,]*(?:(?:№|#|no\.|vol\.|volume)\s*)?(\d{1,4}[a-z]?)$/i);
+    return m && m[1] ? { series: m[1], seriesIndex: m[2], edition: '' } : { series: line, seriesIndex: '', edition: '' };
 }
 
 // Lowercase, punctuation stripped, spaces collapsed, so "Hollywood, Ending"
@@ -278,7 +334,10 @@ const normText = t => (t || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').
 // How well a result matches the search, from 0 to 1: the share of the search's meaningful words found in
 // the title, author or series. Small words ("the", "for", "is") don't count, accents are ignored and a plural
 // matches its singular, so "the word for world is forest" needs word, world and forest.
-const STOP = new Set('a an and the of for to in on at by with from is are was be or as it its his her de la le les el los las del der die das und et y du des un une'.split(' '));
+// Swedish: only words that are not also English, French, Spanish or Dutch words ("en", "de" and "till" are), and
+// written as fold() leaves them, without accents ("på" is "pa", "är" is "ar", "för" is "for").
+const STOP = new Set(('a an and the of for to in on at by with from is are was be or as it its his her de la le les el los las del der die das und et y du des un une'
+    + ' och ett pa som att ar det').split(' '));
 const fold = t => normText(String(t || '').normalize('NFD').replace(/\p{M}/gu, ''));
 const stem = w => (w.length > 3 ? w.replace(/(?:es|s)$/, '') : w);
 function queryWords(q) {
@@ -392,14 +451,18 @@ async function searchLibgen(query, mode) {
     const found = await fetchFirstValid(
         await orderedMirrors('libgen', LIBGEN_MIRRORS),
         m => `${m}/index.php?${params}`,
-        text => text.includes('tablelibgen'),
+        text => text.includes('tablelibgen') || (isPlaceholderPage(text) ? 'blocked' : false),
         { headers: { 'Cookie': 'covers=on' }, hedge: 3, ms: 15000 }
     );
-    const html = found.text;
-    const mirror = found.mirror;
+    // Every mirror sent the placeholder: say so (runFullSearch reports the source as blocked), not "no results".
+    if (!found.text) return found.blockedAll ? Object.assign([], { unavailable: true, blocked: true }) : [];
+    return parseLibgenTable(found.text, found.mirror);
+}
 
-    if (!html) return [];
-
+// The rows of a LibGen search page. With covers on, the first cell is the cover: an edition.php link around an
+// <img>, whose src is empty when there is no cover. That cell has no text, which is how it is told apart from
+// the title cell (rows without a cover used to be read from the wrong column and dropped).
+export function parseLibgenTable(html, mirror) {
     const tStart = html.indexOf('id="tablelibgen"');
     const tEnd   = html.indexOf('</table>', tStart);
     if (tStart === -1 || tEnd === -1) return [];
@@ -419,19 +482,14 @@ async function searchLibgen(query, mode) {
         if (cells.length < 9) continue;
 
         const firstCell = cells[1] || '';
-        const hasCover  = /covers/.test(firstCell);
-        const o = hasCover ? 1 : 0;
+        const o = /<img\b/i.test(firstCell) && !strip(firstCell) ? 1 : 0;
 
-        // Relative thumbnail path, e.g. /covers/0/MD5-s.jpg or
-        // /fictioncovers/1234000/MD5.jpg. Made absolute, used as-is.
+        // Relative thumbnail path, e.g. /covers/0/MD5-s.jpg or /fictioncovers/1234000/MD5.jpg. Made absolute.
         let coverUrl = '';
-        if (hasCover) {
-            const imgMatch = firstCell.match(/src="([^"]+)"/i);
-            if (imgMatch) {
-                const src = imgMatch[1];
-                const absolute = /^https?:\/\//i.test(src) ? src : mirror + src;
-                coverUrl = isHttpUrl(absolute) ? absolute : '';
-            }
+        const src = o ? (firstCell.match(/<img\b[^>]*\bsrc="([^"]+)"/i) || [])[1] : '';
+        if (src) {
+            const absolute = /^https?:\/\//i.test(src) ? src : mirror + src;
+            coverUrl = isHttpUrl(absolute) ? absolute : '';
         }
 
         const titleCell = cells[1 + o] || '';
@@ -439,7 +497,7 @@ async function searchLibgen(query, mode) {
         if (!idMatch) continue;
         const bookId = idMatch[1];
 
-        const { title: rawTitle, isbn } = parseLibgenTitleCell(titleCell);
+        const { title: rawTitle, series, seriesIndex, edition, isbn } = parseLibgenTitleCell(titleCell);
         if (!rawTitle) continue;
 
         const author    = strip(cells[2 + o] || '');
@@ -458,11 +516,6 @@ async function searchLibgen(query, mode) {
         const szM = size.match(/([\d.]+)\s*(k|m|g)b?/i);
         if (szM) filesize = parseFilesizeBytes(szM[1], szM[2]);
 
-        if (!md5 && !bookId) continue;
-
-        // No fallback cover guess: fictioncovers/ vs covers/ path can't be
-        // known without extra metadata, so coverUrl only comes from the table.
-
         results.push({
             title:       rawTitle,
             author:      author.slice(0, 100),
@@ -471,6 +524,9 @@ async function searchLibgen(query, mode) {
             language,
             pages:       pages === '0' ? '' : pages,
             isbn,
+            series,
+            seriesIndex,
+            edition,
             filesize,
             format:      ext,
             source:      'Library Genesis',
@@ -493,20 +549,25 @@ async function resolveLibgenLinks(results, topN = 8, skip = []) {
 
     const toResolve = results.slice(0, topN).filter(r => r.md5);
     await Promise.allSettled(toResolve.map(async r => {
+        let placeholders = 0;
         for (const adsMirror of adsMirrors) {
             try {
                 const adsUrl = `${adsMirror}/ads.php?md5=${r.md5.toLowerCase()}`;
-                const res = await get(adsUrl, 5000);
+                const t0 = Date.now(), res = await get(adsUrl, 5000);
                 if (!res.ok) continue;
                 const html = await res.text();
+                if (isPlaceholderPage(html)) { placeholders++; noteHost(adsMirror.replace(/^https:\/\//, ''), false, Date.now() - t0, PLACEHOLDER_REASON); continue; }
                 const keyMatch = html.match(/get\.php\?md5=[a-f0-9]+&(?:amp;)?key=([A-Za-z0-9]+)/i);
                 if (keyMatch) {
                     r.directUrl   = `${adsMirror}/get.php?md5=${r.md5.toLowerCase()}&key=${keyMatch[1]}`;
                     r.directReady = true;
+                    delete r.blocked;
                     break;
                 }
             } catch(e) { /* try next mirror */ }
         }
+        // Not a stale result: LibGen refuses this network. Callers (jobs.js) can tell the person why.
+        if (!r.directUrl && adsMirrors.length && placeholders === adsMirrors.length) r.blocked = true;
     }));
     return results;
 }
@@ -515,15 +576,26 @@ async function resolveLibgenLinks(results, topN = 8, skip = []) {
 // The site's live search only matches the start of a title (the query "hobbit" misses "The Hobbit"), so we
 // POST the real search page instead. It lists titles and authors but no downloads, so
 // resolveRoyalLibLinks() opens each book page for its formats, sizes and cover (same two steps as LibGen).
+// Since late 2026 the POST answers 303 back to /search/ and keeps the query in the session, so the redirect is
+// followed by hand with the session cookie (fetch drops cookies on redirects, and the page came back empty).
 async function searchRoyalLib(query, mode) {
     if (mode === 'audiobooks') return [];
     try {
-        const res = await get('https://royallib.com/search/', 7000, {
+        const post = await get('https://royallib.com/search/', 7000, {
             'Content-Type': 'application/x-www-form-urlencoded',
         }, {
             method: 'POST',
             body: `to=result&q=${encodeURIComponent(query)}`,
+            redirect: 'manual',
         });
+        let res = post;
+        if (post.status >= 300 && post.status < 400) {
+            if (post.body) post.body.cancel().catch(() => {});
+            const next = new URL(post.headers.get('location') || '/search/', 'https://royallib.com/search/');
+            if (next.origin !== 'https://royallib.com') return [];
+            const cookie = (post.headers.getSetCookie ? post.headers.getSetCookie() : []).map(c => c.split(';')[0]).join('; ');
+            res = await get(next.href, 7000, cookie ? { Cookie: cookie } : {});
+        }
         if (!res.ok) return [];
         const html = await res.text();
 
@@ -564,6 +636,28 @@ export function royallibUnitChar(cyrillic) {
     return c === 'м' ? 'm' : c === 'г' ? 'g' : 'k';
 }
 
+// The formats a RoyalLib book page lists, best first: [{ format, url, filesize, zipped }]. Every link ends in .zip,
+// but not every file comes zipped: EPUB arrives as the .epub itself, FB2, TXT and the rest as one file inside a
+// zip ("... .fb2.zip", checked 2026-12-07). zipped says so, for the download to unpack. A plain link to the file
+// (/get/epub/Author/Title.epub) is taken as it is.
+export function parseRoyalLibFormats(html) {
+    // The format spans come after the bv-dl-h label (not inside it), so the block ends at the next section,
+    // bv-side, instead of the first </div>.
+    const dlStart = html.indexOf('bv-dl-h');
+    if (dlStart === -1) return [];
+    let dlEnd = html.indexOf('bv-side', dlStart);
+    if (dlEnd === -1) dlEnd = dlStart + 3000;
+    const found = {};
+    const fmtRe = /href="(?:https?:)?(?:\/\/royallib\.com)?(\/get\/([a-z0-9]+)\/[^"]+\.([a-z0-9]+))"[^>]*>[^<]*<\/a>\s*<span class="bv-sz">\(([\d.]+)\s*([^)]+)\)/g;
+    let fm;
+    while ((fm = fmtRe.exec(html.slice(dlStart, dlEnd)))) {
+        const [, href, fmt, ext, sizeNum, unit] = fm;
+        if (ext !== 'zip' && ext !== fmt) continue;
+        found[fmt] = { format: fmt, url: `https://royallib.com${href}`, filesize: parseFilesizeBytes(sizeNum, royallibUnitChar(unit)), zipped: ext === 'zip' && fmt !== 'epub' };
+    }
+    return ROYALLIB_FORMAT_PREFS.filter(f => found[f]).map(f => found[f]);
+}
+
 // Every format link on a book page answers 200, even for formats that do not exist (the "error" is an
 // HTML page). So directUrl is only set from formats actually listed on the book's page, never guessed.
 async function resolveRoyalLibLinks(results, topN = 8) {
@@ -574,30 +668,8 @@ async function resolveRoyalLibLinks(results, topN = 8) {
             if (!res.ok) return;
             const html = await res.text();
 
-            // The format spans come after the bv-dl-h label (not inside it), so the block ends at the
-            // next section, bv-side, instead of the first </div>.
-            const dlStart = html.indexOf('bv-dl-h');
-            if (dlStart !== -1) {
-                let dlEnd = html.indexOf('bv-side', dlStart);
-                if (dlEnd === -1) dlEnd = dlStart + 3000;
-                const dlBlock = html.slice(dlStart, dlEnd);
-                const found = {};
-                const fmtRe = /href="(?:\/\/royallib\.com)?(\/get\/([a-z0-9]+)\/[^"]+\.zip)"[^>]*>[^<]*<\/a><span class="bv-sz">\(([\d.]+)\s*([^)]+)\)/g;
-                let fm;
-                while ((fm = fmtRe.exec(dlBlock))) {
-                    const [, href, fmt, sizeNum, unit] = fm;
-                    found[fmt] = { href, sizeNum, unit };
-                }
-                for (const fmt of ROYALLIB_FORMAT_PREFS) {
-                    if (found[fmt]) {
-                        r.directUrl   = `https://royallib.com${found[fmt].href}`;
-                        r.format      = fmt;
-                        r.directReady = true;
-                        r.filesize    = parseFilesizeBytes(found[fmt].sizeNum, royallibUnitChar(found[fmt].unit));
-                        break;
-                    }
-                }
-            }
+            const [best] = parseRoyalLibFormats(html);
+            if (best) Object.assign(r, { directUrl: best.url, format: best.format, directReady: true, filesize: best.filesize, ...(best.zipped ? { zipped: true } : {}) });
 
             const coverMatch = html.match(/class="bv-cover"[^>]*src="(\/\/[^"]+)"/);
             if (coverMatch) {
@@ -773,17 +845,15 @@ async function searchArchive(query, mode) {
         // No fallback to formats[0]: the format field lists every file in the item (liner notes,
         // torrents, thumbnails), so the first entry often showed the wrong type. Leave it blank and
         // resolveArchiveLinks() below fills in the real one.
-        const preferred = mode === 'audiobooks'
-            ? ['MP3', 'VBR MP3', '128Kbps MP3', '64Kbps MP3', 'Ogg Vorbis', 'FLAC']
-            : ['EPUB', 'MOBI', 'PDF', 'Text', 'DjVu'];
+        const preferred = ['MP3', 'VBR MP3', '128Kbps MP3', '64Kbps MP3', 'Ogg Vorbis', 'FLAC'];
         return docs.map(doc => {
             const formats = Array.isArray(doc.format) ? doc.format : [doc.format].filter(Boolean);
-            const best = preferred.find(f => formats.some(df => df && df.toLowerCase().includes(f.toLowerCase())));
+            const audio = mode === 'audiobooks' && preferred.find(f => formats.some(df => df && df.toLowerCase().includes(f.toLowerCase())));
             return {
                 title:       doc.title || 'Unknown Title',
                 author:      Array.isArray(doc.creator) ? doc.creator.join(', ') : (doc.creator || ''),
                 year:        String(doc.year || ''),
-                format:      best ? best.toLowerCase() : '',
+                format:      mode === 'audiobooks' ? (audio ? audio.toLowerCase() : '') : iaEbookFormat(formats),
                 filesize:    0,
                 language:    Array.isArray(doc.language) ? doc.language[0] : (doc.language || ''),
                 source:      'Internet Archive',
@@ -798,7 +868,31 @@ async function searchArchive(query, mode) {
 
 // Turns an Internet Archive /details/ item into a direct /download/ file URL. The metadata endpoint
 // lists every file in the item, and we pick the best one for the mode (ebook or audio formats).
-const IA_EBOOK_EXTS = ['epub', 'pdf', 'mobi', 'azw3', 'djvu', 'txt'];
+// One order for ebooks, used by the search (from the item's format names) and the resolve (from its files),
+// so a result listed as one format downloads as that format.
+const IA_EBOOK_EXTS = ['epub', 'mobi', 'azw3', 'pdf', 'djvu', 'txt'];
+// The archive's own derivatives that are not the book: OCR text dumps (_djvu.txt), OCR layers (_chocr, _hocr),
+// page data. A plain .txt is a book only when someone uploaded it as one.
+const IA_NOT_BOOK = /_djvu\.txt$|_djvu\.xml$|_(?:ch|h)ocr|_abbyy|_page_numbers|_hocr_pageindex|_meta\.|_files\.|_scandata/i;
+// IA's format names ("Text PDF", "DjVuTXT", "Kindle"...) as a file extension, '' for derivatives that are not the book.
+const iaFormatExt = f => {
+    const n = String(f || '').toLowerCase();
+    if (/djvutxt|djvu xml|hocr|chocr|abbyy|ocr|page numbers|scandata/.test(n)) return '';
+    if (/epub/.test(n)) return 'epub';
+    if (/mobi|kindle/.test(n)) return 'mobi';
+    if (/azw3/.test(n)) return 'azw3';
+    if (/pdf/.test(n)) return 'pdf';
+    if (/djvu/.test(n)) return 'djvu';
+    return n === 'text' || n === 'plain text' || n === 'txt' ? 'txt' : '';
+};
+export const iaEbookFormat = formats => { const have = new Set((formats || []).map(iaFormatExt)); return IA_EBOOK_EXTS.find(e => have.has(e)) || ''; };
+// The file an ebook result downloads, best format first; null when the item holds no book file.
+export function iaPickEbookFile(files) {
+    const ext = f => ((f.name || '').toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
+    const books = (files || []).filter(f => f.name && IA_EBOOK_EXTS.includes(ext(f)) && !IA_NOT_BOOK.test(f.name));
+    for (const e of IA_EBOOK_EXTS) { const f = books.find(b => ext(b) === e); if (f) return { file: f, format: e }; }
+    return null;
+}
 const IA_AUDIO_EXTS = ['mp3', 'm4b', 'm4a', 'flac'];
 
 // "13 h 6 min" from seconds; also used for LibriVox.
@@ -824,7 +918,6 @@ function iaAudioBook(identifier, files) {
 }
 
 async function resolveArchiveLinks(results, mode, topN = 10) {
-    const exts = mode === 'audiobooks' ? IA_AUDIO_EXTS : IA_EBOOK_EXTS;
     const toResolve = results.slice(0, topN).filter(r => r.identifier);
     await Promise.allSettled(toResolve.map(async r => {
         try {
@@ -840,16 +933,13 @@ async function resolveArchiveLinks(results, mode, topN = 10) {
                 if (book.bitrate) r.bitrate = book.bitrate;
                 return;
             }
-            let best = null;
-            for (const ext of exts) {
-                best = files.find(f => (f.name || '').toLowerCase().endsWith('.' + ext));
-                if (best) break;
-            }
-            if (best) {
-                r.directUrl   = `https://archive.org/download/${r.identifier}/${encodeURIComponent(best.name)}`;
+            if (mode === 'audiobooks') return;
+            const pick = iaPickEbookFile(files);
+            if (pick) {
+                r.directUrl   = `https://archive.org/download/${r.identifier}/${encodeURIComponent(pick.file.name)}`;
                 r.directReady = true;
-                if (!r.format) r.format = best.name.split('.').pop().toLowerCase();
-                const size = parseInt(best.size);
+                r.format      = pick.format; // the file's own, even when the search guessed another
+                const size = parseInt(pick.file.size);
                 if (size > 0) r.filesize = size;
             }
         } catch(e) { /* leave downloadUrl pointing at the /details/ page */ }
@@ -1360,6 +1450,15 @@ let zlibError = '';
 // Z-Library's domains sit behind DiamWall, a bot check with an "I'm not a robot" box. Like Anna's Archive, a
 // person passes it once in the server's browser (Settings, verification view); RaveBSD never solves it itself.
 const isDiamWall = t => /DiamWall/.test(t);
+// Any bot check page in the background browser: DiamWall, or the Cloudflare check some domains show. A check
+// stops the search at once and waits for a person (Verify view); RaveBSD never waits for one to clear by itself.
+const isZlibChallenge = t => isDiamWall(t) || /<title>Just a moment\.\.\.<\/title>|challenges\.cloudflare\.com\/|\bcf-chl-/i.test(t);
+// A search page that finished loading: cards, or the result box with nothing in it. searchResultBox and notFound
+// come from Z-Library's own markup as other clients read it; not yet seen live from this network.
+const zlibSearchLoaded = t => t.includes('<z-bookcard') || t.includes('id="searchResultBox"') || /class="[^"]*\bnotFound\b/.test(t);
+// Ready to judge: a check, a search page, or some other page that has loaded (an error or parked page, so the
+// next domain is tried at once instead of after the timeout). about:blank after a failed load is tiny.
+const zlibPageReady = t => isZlibChallenge(t) || zlibSearchLoaded(t) || t.length > 1500;
 let zlibWall = ''; // the domain whose check is waiting for a person
 export const zlibStatus = () => ({ error: zlibError, needsVerify: !!zlibWall });
 // The domain whose wall was seen, else the first that answers at all (some never do).
@@ -1368,11 +1467,10 @@ export async function zlibVerifyUrl() {
     if (!zlibWall) zlibWall = await Promise.any((await orderedMirrors('zlibrary', ZLIB_DOMAINS)).map(d => get(d + '/', 6000, {}, { redirect: 'manual' }).then(() => d))).catch(() => '');
     return (zlibWall || ZLIB_DOMAINS[0]) + '/s/dune';
 }
-export const zlibPageState = html => isDiamWall(html) ? 'captcha' : html.includes('<z-bookcard') ? 'solved' : 'loading';
+export const zlibPageState = html => isZlibChallenge(html) ? 'captcha' : zlibSearchLoaded(html) ? 'solved' : 'loading';
 export async function zlibRecheck() {
-    const t0 = Date.now();
-    const html = await browserGet(await zlibVerifyUrl(), { timeoutMs: 15000, isReady: t => t.includes('<z-bookcard') || (isDiamWall(t) && Date.now() - t0 > 8000) });
-    const solved = !!html && !isDiamWall(html);
+    const html = await browserGet(await zlibVerifyUrl(), { timeoutMs: 15000, isReady: zlibPageReady });
+    const solved = !!html && !isZlibChallenge(html) && zlibSearchLoaded(html);
     if (solved) { zlibWall = ''; zlibSession = null; }
     return solved;
 }
@@ -1420,38 +1518,58 @@ async function zlibEnsureSession() {
     return zlibLogin();
 }
 
-// No account: the site's own search page in the background browser (its proof-of-work script runs by
-// itself). Same cards a visitor sees; downloads then need the site's guest quota or a login.
+// No account: the site's own search page in the background browser. Same cards a visitor sees; downloads then
+// need the site's guest quota or a login. A card (shape as Z-Library serves it, 2026):
+//   <z-bookcard id=".." href="/book/.." download="/dl/.." deleted="0" publisher=".." language="english"
+//     year="1987" extension="pdf" filesize="9.40 MB"><img data-src="cover"><div slot="title">Title</div>
+//     <div slot="author">Name; Name</div><div slot="note"></div></z-bookcard>
+// The author slot can be empty, and some cards carry the name in an author attribute instead. A slot that only
+// repeats the title is no author at all.
+// Every search page also holds a decoy card for scrapers (seen live 2026-12-07, on zero-hit pages too): its
+// wrapper is hidden from people (hidden, aria-hidden), the card has a nofollow attribute, and its title, author
+// and publisher all repeat the query, with a made-up year and size. A person never sees it, so it is skipped.
 export function parseZlibCards(html, domain) {
     const out = [];
     const cardRe = /<z-bookcard\s([^>]*)>([\s\S]*?)<\/z-bookcard>/g;
-    let m;
+    let m, prevEnd = 0;
     while ((m = cardRe.exec(html))) {
-        const attr = n => ((m[1].match(new RegExp('\\b' + n + '="([^"]*)"')) || [])[1] || '');
-        const slot = n => strip((m[2].match(new RegExp('<div slot="' + n + '">([\\s\\S]*?)</div>')) || [])[1] || '');
+        // The card's own wrapper: the last book-item opened after the previous card closed.
+        const wrapAt = html.lastIndexOf('<div class="book-item', m.index);
+        const wrapper = wrapAt >= prevEnd ? html.slice(wrapAt, html.indexOf('>', wrapAt) + 1) : '';
+        prevEnd = cardRe.lastIndex;
+        if (/\shidden[\s=>]|aria-hidden="true"/.test(wrapper) || /(?:^|\s)nofollow(?:[\s=]|$)/.test(m[1])) continue;
+        const attr = n => decodeEntities((m[1].match(new RegExp('(?:^|\\s)' + n + '="([^"]*)"')) || [])[1] || '').trim();
+        const slot = n => strip((m[2].match(new RegExp('<div slot="' + n + '"[^>]*>([\\s\\S]*?)</div>')) || [])[1] || '');
         const title = slot('title');
         if (!title || !attr('href') || attr('deleted') === '1') continue;
+        const authors = [slot('author'), attr('author')].map(a => a.split(/\s*;\s*/).filter(Boolean).join(', '));
+        const author = authors.find(a => a && fold(a) !== fold(title)) || '';
         const size = attr('filesize').match(/([\d.]+)\s*(KB|MB|GB)/i);
+        const cover = (m[2].match(/<img\b[^>]*\bdata-src="([^"]+)"/) || [])[1];
         out.push({
-            title, author: slot('author'), year: attr('year'), language: attr('language'),
+            title, author, year: attr('year'), language: attr('language'), publisher: attr('publisher'),
             format: attr('extension').toLowerCase(), filesize: size ? parseFilesizeBytes(size[1], size[2].toUpperCase()) : 0,
             source: 'Z-Library', downloadUrl: domain + attr('href'),
             ...(attr('download') ? { directUrl: domain + attr('download') } : {}),
-            coverUrl: (isHttpUrl((m[2].match(/<img data-src="([^"]+)"/) || [])[1]) ? m[2].match(/<img data-src="([^"]+)"/)[1] : ''),
+            coverUrl: isHttpUrl(cover) ? cover : '',
         });
     }
     return out;
 }
 
+// One page load per domain, judged as soon as it has loaded: a bot check stops here and asks for a person, a
+// loaded search page is the answer (zero hits included), and only a page that did not load moves on to the next
+// domain. The whole thing stays inside the search's 30 s deadline.
 async function searchZlibraryGuest(query) {
+    if (!(await browserAvailable())) return Object.assign([], { unavailable: true });
+    const started = Date.now();
     for (const d of (await orderedMirrors('zlibrary', ZLIB_DOMAINS)).slice(0, 3)) {
-        // The wall can also wave a browser through after a few seconds, so it only counts once it has stayed up.
-        const t0 = Date.now();
-        const html = await browserGet(`${d}/s/${encodeURIComponent(query)}`, { timeoutMs: 15000, isReady: h => h.includes('<z-bookcard') || (isDiamWall(h) && Date.now() - t0 > 8000) });
-        if (html && isDiamWall(html)) { wallError(d); break; }
-        if (html) { if (zlibWall === d) zlibWall = ''; return parseZlibCards(html, d).slice(0, 50); }
+        if (Date.now() - started > 14000) break;
+        const html = await browserGet(`${d}/s/${encodeURIComponent(query)}`, { timeoutMs: 8000, isReady: zlibPageReady });
+        if (html && isZlibChallenge(html)) { wallError(d); return Object.assign([], { unavailable: true }); }
+        if (html && zlibSearchLoaded(html)) { if (zlibWall === d) zlibWall = ''; return parseZlibCards(html, d).slice(0, 50); }
     }
-    return Object.assign([], { unavailable: true });
+    throw new Error('Z-Library did not load in the background browser');
 }
 
 async function searchZlibrary(query, mode) {
@@ -1834,7 +1952,7 @@ async function runFullSearch(query, mode, resolveTopN, env, onProgress, opts) {
             got[j.name] = norm(j.name, v);
             onProgress({ done: j.name, count, status, results: snapshot() });
         };
-        j.run.then(v => report(v, v.length, v.unavailable ? 'unavailable' : 'ok'), () => report([], 0, 'error'));
+        j.run.then(v => report(v, v.length, v.blocked ? 'blocked' : v.unavailable ? 'unavailable' : 'ok'), () => report([], 0, 'error'));
         return withDeadline(j.run, SEARCH_DEADLINE_MS, []).then(v => { report([], 0, 'timeout'); resolveSoon(j.name, v); return v; });
     }));
     const byName = {};

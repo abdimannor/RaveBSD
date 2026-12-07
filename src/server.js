@@ -95,7 +95,8 @@ async function libraryStatus() {
     const list = LIBRARIES.map(l => {
         let state = off.has(l.id) ? 'off' : 'ok';
         const h = sourceHealth[l.id];
-        if (state === 'ok' && h) state = h.status === 'ok' ? 'ok' : h.status === 'timeout' ? 'slow' : h.status === 'unavailable' ? 'needsHuman' : 'error';
+        // blocked: the site answers this network with a placeholder page (LibGen); no check a person could pass.
+        if (state === 'ok' && h) state = h.status === 'ok' ? 'ok' : h.status === 'timeout' ? 'slow' : h.status === 'blocked' ? 'blocked' : h.status === 'unavailable' ? 'needsHuman' : 'error';
         if (l.id === 'annas' && state !== 'off' && annas.needsVerify) state = 'needsHuman';
         if (l.id === 'zlibrary' && state !== 'off') state = zlib.needsVerify ? 'needsHuman' : zlib.error && zlibLogin ? 'error' : zlibLogin ? state : 'guest';
         if (l.id === 'mobilism') state = !mobLogin ? 'off' : mob.error ? 'error' : off.has('mobilism') ? 'off' : state;
@@ -118,7 +119,7 @@ async function status(me) {
         vpn: { enabled: settings.vpn.enabled, blocking: vpnBlocks() }, passwordOn: auth.passwordOn(), mirrors: slumSummary(),
     };
     const libs = await libraryStatus();
-    const needs = libs.list.filter(l => l.state === 'needsHuman' || l.state === 'error');
+    const needs = libs.list.filter(l => l.state === 'needsHuman' || l.state === 'error' || l.state === 'blocked');
     return {
         version: VERSION + (BUILD ? ' (' + BUILD + ')' : ''), mode: accessMode(),
         active: jobs.activeCount(me),
