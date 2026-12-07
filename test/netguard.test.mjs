@@ -29,3 +29,14 @@ console.log('netguard: ok');
     assert.ok(pulled < 10, 'an endless body stops being read at the limit');
     console.log('netguard readCapped: ok');
 }
+
+// A redirect with raw UTF-8 in its address (Litteraturbanken) is followed to the right file, not a mangled name.
+{
+    const { locationOf } = await import('../src/netguard.js');
+    const latin1 = s => Buffer.from(s, 'utf8').toString('latin1'); // what fetch hands over for raw UTF-8 bytes
+    const res = loc => ({ headers: new Headers([['location', loc]]) });
+    assert.equal(locationOf(res(latin1('/api/epub/StrindbergA_RödaRummet.epub'))), '/api/epub/StrindbergA_RödaRummet.epub');
+    assert.equal(locationOf(res('/plain/ascii.epub')), '/plain/ascii.epub');
+    assert.equal(locationOf(res('/café.epub')), '/café.epub', 'a real Latin-1 header that is not UTF-8 stays as it was');
+    console.log('netguard redirect address: ok');
+}

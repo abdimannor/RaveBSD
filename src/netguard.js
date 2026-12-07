@@ -46,6 +46,16 @@ export async function assertPublicUrl(url) {
     if (!addrs.length || addrs.some(isPrivateIp)) throw new Error('That link points inside a private network');
 }
 
+// A redirect's address. Some sites put raw UTF-8 in it (Litteraturbanken: /api/epub/…RödaRummet.epub), which
+// fetch hands over as Latin-1 ("RÃ¶da"), so the next request asks for a file that does not exist. Read such
+// bytes as UTF-8 again; a header that is not valid UTF-8 is left as it was.
+export function locationOf(res) {
+    const loc = res.headers.get('location') || '';
+    if (!/[\u0080-ÿ]/.test(loc) || /[^\u0000-ÿ]/.test(loc)) return loc;
+    const utf8 = Buffer.from(loc, 'latin1').toString('utf8');
+    return utf8.includes('�') ? loc : utf8;
+}
+
 // fetch() that follows at most 5 redirects itself, checking each address first.
 // ponytail: the name is looked up here and again by fetch, so a DNS server answering differently the second time
 // could still reach a private address; pin the checked address with an undici Agent (connect.lookup) to close it.
@@ -55,7 +65,7 @@ export async function fetchPublic(url, init = {}) {
         await assertPublicUrl(current);
         const res = await fetch(current, { ...init, redirect: 'manual' });
         if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
-            current = new URL(res.headers.get('location'), current).href;
+            current = new URL(locationOf(res), current).href;
             if (res.body) res.body.cancel().catch(() => {});
             continue;
         }
