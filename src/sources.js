@@ -240,17 +240,36 @@ export function parseFilesizeBytes(numStr, unitStr) {
     return u === 'g' ? n * 1e9 : u === 'm' ? n * 1e6 : n * 1e3;
 }
 
-// LibGen's title cell packs the series, edition, ISBNs, a format badge and (for comics) image sizes into one
-// <td>. This pulls the ISBN out (it is shown in the description line), drops the badge and size noise,
-// splits the rest on <br> and removes repeats (the series and the title often say the same thing).
-// title="..." attributes are stripped first because they can contain a literal "<br>".
-function parseLibgenTitleCell(titleCell) {
+// LibGen's title cell packs the series, title, edition, ISBNs, a format badge and (for comics) image sizes into
+// one <td>: <b>SERIES 12</b><br><a href="edition.php?id=..">TITLE <i>EDITION</i></a><br><a ..>ISBNs</a>.
+// The title is the text of the first edition.php link, without its <i>edition</i>; the series is the bold text
+// before it, its volume number kept apart. So a file is named "Orality and Literacy", not
+// "New Accents · Orality and Literacy 2". Articles read "Book || Chapter": the chapter is the title and the
+// book goes into series. title="..." attributes are stripped first because they can contain a literal "<br>".
+export function parseLibgenTitleCell(titleCell) {
     let isbn = '';
     const isbnMatch = titleCell.match(/<font color="green">\s*([^<]+)<\/font>/i);
     if (isbnMatch) isbn = isbnMatch[1].split(';')[0].trim();
+    const cell = titleCell.replace(/\stitle="[^"]*"/gi, '');
 
-    const cleaned = titleCell
-        .replace(/\stitle="[^"]*"/gi, '')
+    const linkRe = /<a\b[^>]*href="[^"]*edition\.php\?id=\d+[^"]*"[^>]*>([\s\S]*?)<\/a>/gi;
+    for (const m of cell.matchAll(linkRe)) {
+        if (/<font color="green">/i.test(m[1])) continue; // the ISBN and DOI lines link to the same page
+        const ed = m[1].match(/<i>([\s\S]*?)<\/i>\s*$/i);
+        let title = strip(m[1].replace(/<i>[\s\S]*?<\/i>\s*$/i, ''));
+        if (!title) continue;
+        // Only the first bold line counts: a second one repeats the series without its number, and
+        // "Series A 367; Series B 10" names two series, of which the first is kept.
+        const bold = [...cell.slice(0, m.index).matchAll(/<b>([\s\S]*?)<\/b>/gi)].map(b => strip(b[1])).find(Boolean) || '';
+        let [, series, seriesIndex] = bold.split(';')[0].trim().match(/^(.*?)[\s,]*(?:(?:№|#|No\.|vol\.|volume)\s*)?(\d{1,4}[a-z]?)$/i) || [, bold.split(';')[0].trim(), ''];
+        const [book, chapter] = title.split(/\s*\|\|\s*/);
+        if (chapter) { title = chapter; series = book; seriesIndex = ''; }
+        else title = book;
+        return { title, series: series || '', seriesIndex: seriesIndex || '', edition: ed ? strip(ed[1]) : '', isbn };
+    }
+
+    // A layout without an edition link: the old way, every line of the cell joined, repeats dropped.
+    const cleaned = cell
         .replace(/<nobr>[\s\S]*?<\/nobr>/gi, '')
         .replace(/<font size=1[^>]*>[\s\S]*?<\/font>/gi, '')
         .replace(/<font color="green">[\s\S]*?<\/font>/gi, '');
@@ -268,7 +287,7 @@ function parseLibgenTitleCell(titleCell) {
         segments.push(t);
     });
 
-    return { title: segments.join(' · '), isbn };
+    return { title: segments.join(' · '), series: '', seriesIndex: '', edition: '', isbn };
 }
 
 // Lowercase, punctuation stripped, spaces collapsed, so "Hollywood, Ending"
