@@ -17,7 +17,8 @@ import { getResult, resolveOne, zlibFileLink, freshLibgenLink, currentUA, RESOLV
 import * as qbit from './qbit.js';
 import { vpnBlocks } from './vpn.js';
 import { listFiles, extractZip } from './zip.js';
-import { fetchPublic, readCapped } from './netguard.js';
+import { fetchPublic, readCapped, assertPublicUrl } from './netguard.js';
+import { browserAvailable, browserDownload } from './browser.js';
 
 export const events = new EventEmitter();
 events.setMaxListeners(200);
@@ -248,6 +249,33 @@ const filenameFrom = (res, url) => {
     return path.basename(name.replace(/\\/g, '/'));
 };
 
+// Z-Library guest file links (the site's own /dl/ path on one of its domains). Account links come from its API
+// and point at its file servers, which answer a plain fetch.
+const isZlibGuestLink = url => { try { const u = new URL(url); return /^\/dl\//.test(u.pathname) && /(^|\.)(z-library\.sk|1lib\.sk|z-lib\.gd|z-lib\.gl|libb\.la|zlib\.li|z-library\.[a-z]+|z-lib\.[a-z]+)$/i.test(u.hostname); } catch (e) { return false; } };
+
+// Fetches a file through the background browser (see browserDownload) into the job's temp file. Says what the
+// site showed instead when no file came.
+async function fetchViaBrowser(j, url, incoming) {
+    await assertPublicUrl(url);
+    await fsp.mkdir(incoming, { recursive: true });
+    j.part = path.join(incoming, j.id + '.part');
+    j.via = 'browser'; announceJobs();
+    const r = await browserDownload(url, j.part);
+    if (!shelf.jobs.includes(j)) return; // cancelled meanwhile
+    if (!r) throw new Error('The background browser is not available, so this site cannot be downloaded from here');
+    if (!r.ok) {
+        const html = r.html || '';
+        if (/DiamWall|ddg-captcha|ddos-guard/i.test(html)) throw new Error('The site wants proof you are a person. Pass its check once in the admin panel, under Libraries, then retry.');
+        if (/z-?lib/i.test(url) && /login|sign ?in|log ?in|registration/i.test(html)) throw new Error('Z-Library wants a login for this download. Add a free account in the admin panel, under Libraries, then retry.');
+        if (/limit/i.test(html)) throw new Error('The site says its daily download limit is reached. Try again tomorrow, or open its page.');
+        throw new Error(r.error ? 'Browser download failed: ' + r.error.slice(0, 120) : 'The site sent a page instead of the file. Open its page instead.');
+    }
+    j.bytes = j.total = r.bytes; j.progress = 0.99;
+    j.originalName = path.basename(String(r.name || '').replace(/\\/g, '/'));
+    const ext = (j.originalName.match(/\.([a-z0-9]{2,5})$/i) || [])[1];
+    if (ext && !/^(php|html?|aspx?)$/i.test(ext)) j.format = ext.toLowerCase();
+}
+
 async function runDirect(j) {
     j.state = 'downloading'; j.wait = ''; j.progress = 0;
     // Not enumerable, so shelf.json never holds it.
@@ -266,10 +294,13 @@ async function runDirect(j) {
         // Z-Library's account links are made on demand and count against the daily limit.
         if (url.startsWith('/dl/zlib')) { const u = new URL(url, 'http://x'); url = await zlibFileLink(u.searchParams.get('id') || '', u.searchParams.get('hash') || ''); }
         if (!/^https?:\/\//i.test(url)) throw new Error('Not a web link');
+        // Z-Library's guest /dl/ links always sit behind its bot check, so they go straight to the browser.
+        const viaBrowser = isZlibGuestLink(url) && await browserAvailable();
         stall();
-        let res; const failed = []; let rounds = 0;
-        for (;;) {
-            res = await fetchPublic(url, { signal: ctrl.signal, headers: { 'User-Agent': currentUA(), Accept: '*/*' } });
+        let res = null; const failed = []; let rounds = 0;
+        while (!viaBrowser) {
+            try { res = await fetchPublic(url, { signal: ctrl.signal, headers: { 'User-Agent': currentUA(), Accept: '*/*' } }); }
+            catch (e) { if (/kept redirecting/.test(e.message) && await browserAvailable()) { res = null; break; } throw e; }
             stall();
             if (res.status < 500 || !j.md5) break;
             if (res.body) res.body.cancel().catch(() => {});
@@ -286,39 +317,47 @@ async function runDirect(j) {
             if (!next) break;
             url = next;
         }
-        if (!res.ok && j.md5 && res.status >= 500) throw new Error('LibGen is overloaded right now. Try again in a few minutes.');
-        if (!res.ok) throw new Error(res.status === 404 || res.status === 410 ? 'Stale link' : 'The site answered ' + res.status);
-        if (/text\/html/i.test(res.headers.get('content-type') || '')) throw new Error('Stale link: the site sent a page instead of the file');
-        j.total = Number(res.headers.get('content-length')) || j.total || 0;
-        const original = filenameFrom(res, res.url || url);
-        j.originalName = original;
-        const extFromName = (original.match(/\.([a-z0-9]{2,5})$/i) || [])[1];
-        if (extFromName && !/^(php|html?|aspx?)$/i.test(extFromName)) j.format = extFromName.toLowerCase();
         // A visitor's download stops at their space limit, sizes the site did not say up front included.
         const vid = j.owner && j.owner.type === 'visitor' && (j.owners || [])[0];
         const room = vid ? Math.min(quota() - visitorUsage(vid, j), totalCap() - visitorsTotal(j)) : Infinity;
-        if (j.total > room) throw new Error(`That would go over your space here (${mb(quota())} each)`);
-        // Made here, after the site answered, so a temp folder removed as another download ended is back.
-        await fsp.mkdir(incoming, { recursive: true });
-        j.part = path.join(incoming, j.id + '.part');
-        out = fs.createWriteStream(j.part);
-        // A full or failing disk ends this download instead of the whole server.
-        out.on('error', e => ctrl.abort(e));
-        let last = 0, lastBytes = 0, lastT = Date.now();
-        for await (const chunk of res.body) {
-            stall();
-            if (!out.write(chunk)) await once(out, 'drain', { signal: ctrl.signal }); // rejects if the write fails or the job stops
-            j.bytes += chunk.length;
-            if (j.bytes > room) { out.destroy(); throw new Error(`That went over your space here (${mb(quota())} each)`); }
-            const now = Date.now();
-            if (now - last > 500) {
-                j.speed = Math.round((j.bytes - lastBytes) / ((now - lastT) / 1000)); lastBytes = j.bytes; lastT = now; last = now;
-                j.progress = j.total ? Math.min(0.99, j.bytes / j.total) : 0;
-                announceJobsSoon();
+        if (!res) {
+            // The site loops on a bot check (Z-Library's guest links): the background browser carries a check the user
+            // passed in the admin panel, so the file comes through it instead.
+            clearTimeout(idle);
+            await fetchViaBrowser(j, url, incoming);
+            if (j.bytes > room) throw new Error(`That went over your space here (${mb(quota())} each)`);
+        } else {
+            if (!res.ok && j.md5 && res.status >= 500) throw new Error('LibGen is overloaded right now. Try again in a few minutes.');
+            if (!res.ok) throw new Error(res.status === 404 || res.status === 410 ? 'Stale link' : 'The site answered ' + res.status);
+            if (/text\/html/i.test(res.headers.get('content-type') || '')) throw new Error('Stale link: the site sent a page instead of the file');
+            j.total = Number(res.headers.get('content-length')) || j.total || 0;
+            const original = filenameFrom(res, res.url || url);
+            j.originalName = original;
+            const extFromName = (original.match(/\.([a-z0-9]{2,5})$/i) || [])[1];
+            if (extFromName && !/^(php|html?|aspx?)$/i.test(extFromName)) j.format = extFromName.toLowerCase();
+            if (j.total > room) throw new Error(`That would go over your space here (${mb(quota())} each)`);
+            // Made here, after the site answered, so a temp folder removed as another download ended is back.
+            await fsp.mkdir(incoming, { recursive: true });
+            j.part = path.join(incoming, j.id + '.part');
+            out = fs.createWriteStream(j.part);
+            // A full or failing disk ends this download instead of the whole server.
+            out.on('error', e => ctrl.abort(e));
+            let last = 0, lastBytes = 0, lastT = Date.now();
+            for await (const chunk of res.body) {
+                stall();
+                if (!out.write(chunk)) await once(out, 'drain', { signal: ctrl.signal }); // rejects if the write fails or the job stops
+                j.bytes += chunk.length;
+                if (j.bytes > room) { out.destroy(); throw new Error(`That went over your space here (${mb(quota())} each)`); }
+                const now = Date.now();
+                if (now - last > 500) {
+                    j.speed = Math.round((j.bytes - lastBytes) / ((now - lastT) / 1000)); lastBytes = j.bytes; lastT = now; last = now;
+                    j.progress = j.total ? Math.min(0.99, j.bytes / j.total) : 0;
+                    announceJobsSoon();
+                }
             }
+            clearTimeout(idle);
+            await new Promise((r, e) => out.end(err => (err ? e(err) : r())));
         }
-        clearTimeout(idle);
-        await new Promise((r, e) => out.end(err => (err ? e(err) : r())));
         if (j.bytes < 200) throw new Error('Stale link: the file was empty');
         j.size = j.bytes;
         if (j.kind === 'audiobook' && (j.format === 'zip' || /\.zip$/i.test(j.originalName || ''))) {

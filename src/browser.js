@@ -25,8 +25,8 @@ const playwright = () => import('playwright').catch(() => null);
 const htmlOf = page => Promise.race([page.content().catch(() => ''), new Promise(ok => setTimeout(() => ok(''), 5000).unref())]);
 // A job that hangs (a page that never settles) must not block every later one, so each gets at most 60 s
 // and then answers with fallback. ponytail: the stuck page stays open until the browser idles out.
-const queue = (fn, fallback = null) => {
-    const run = () => Promise.race([fn(), new Promise(ok => setTimeout(() => { console.warn('Background browser job took over 60 s, skipped'); ok(fallback); }, 60e3).unref())]);
+const queue = (fn, fallback = null, maxMs = 60e3) => {
+    const run = () => Promise.race([fn(), new Promise(ok => setTimeout(() => { console.warn(`Background browser job took over ${Math.round(maxMs / 1000)} s, skipped`); ok(fallback); }, maxMs).unref())]);
     const p = chain.then(run, run); chain = p.catch(() => {}); return p;
 };
 
@@ -132,6 +132,34 @@ export function browserFetch(origin, path, init, blocked, cookie = '') {
             return await apiPage.evaluate(([u, i]) => fetch(u, { ...i, signal: AbortSignal.timeout(15000) }).then(async r => ({ status: r.status, text: await r.text() })), [path, init]);
         } catch (e) { return null; }
     });
+}
+
+// Downloads a file the way a person's browser would: a real navigation in the background browser, which carries
+// its cookies, including a bot check the user passed by hand (Admin panel > Libraries). For links that loop on
+// such a check when fetched directly (Z-Library's guest /dl/ links). Saves to dest and answers
+// { ok: true, name, bytes }, or { ok: false, html } when the site showed a page instead of a file
+// (still behind the check, a login form, the guest limit), or null when the browser is unavailable.
+export function browserDownload(url, dest, { timeoutMs = 10 * 60e3 } = {}) {
+    return queue(async () => {
+        let page;
+        try {
+            const c = await headlessContext();
+            if (!c) return null;
+            page = await c.newPage();
+            const dl = page.waitForEvent('download', { timeout: timeoutMs }).catch(() => null);
+            // A download aborts the navigation ("Download is starting"), so goto failing is expected here.
+            const nav = page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }).then(() => 'page', () => 'aborted');
+            // A check that waves browsers through shows itself for a few seconds, then the download starts.
+            const settle = nav.then(r => r === 'page' ? new Promise(ok => setTimeout(() => ok('page'), 15000)) : dl);
+            const file = await Promise.race([dl, settle]);
+            if (!file || file === 'page') return { ok: false, html: await htmlOf(page) };
+            const failure = await file.failure();
+            if (failure) return { ok: false, html: '', error: failure };
+            await file.saveAs(dest);
+            return { ok: true, name: file.suggestedFilename(), bytes: fs.statSync(dest).size };
+        } catch (e) { return { ok: false, html: '', error: String(e.message).split('\n')[0] }; }
+        finally { if (page) await page.close().catch(() => {}); }
+    }, null, timeoutMs + 60e3);
 }
 
 // ── Remote verification ─────────────────────────────────────────────────────
