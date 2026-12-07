@@ -353,6 +353,8 @@ async function api(req, res, url, me) {
             for (const f of SECRET_FIELDS[src]) if (typeof b[src][f] === 'string' && b[src][f].trim()) next[f] = b[src][f].trim().slice(0, 8000);
             settings.credentials[src] = next;
         }
+        // "Needs a key" was about the keys just replaced or removed, so it would only mislead until the next search.
+        for (const s of registered()) if ((s.keysFrom || s.id) in b && sourceHealth[s.id] && sourceHealth[s.id].status === 'needsKey') delete sourceHealth[s.id];
         saveSettings(); applyCreds();
         return send(res, 200, await libraryStatus());
     }
