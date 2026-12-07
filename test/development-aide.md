@@ -5,7 +5,7 @@ Plain Node scripts using `node:assert`. No test framework, no network (the acces
 | File | What it checks |
 | --- | --- |
 | `syntax.test.mjs` | Every file in `public/js/` and `src/` parses (`node --check`). The server serves page scripts as they are, so this catches typos before a browser does. |
-| `sources.test.mjs` | Pure helpers in `src/sources.js`: size parsing (including RoyalLib's Cyrillic units), relevance and ranking with author words and Swedish small words, mirror ordering and hedged mirror fetches, timeouts and caching, User-Agent mode, advanced search options. Parsers against saved pages in `fixtures/`: LibGen rows (covers, series, editions, articles) and its placeholder page, Z-Library cards, RoyalLib formats, Internet Archive file choice. |
+| `sources.test.mjs` | Pure helpers in `src/sources.js`: size parsing (including RoyalLib's Cyrillic units), relevance and ranking with author words and Swedish small words, mirror ordering and hedged mirror fetches, timeouts and caching, User-Agent mode, advanced search options. Parsers against saved pages in `fixtures/`: LibGen rows (covers, series, editions, articles) and its placeholder page, Z-Library cards (including the hidden decoy card live pages carry), RoyalLib formats, Internet Archive file choice. |
 | `rename.test.mjs` | Naming templates in `src/rename.js`: tokens, empty tokens dropping their brackets, author name order, junk tags, unsafe characters and path climbing. |
 | `slum.test.mjs` | Reading SLUM's status feed and, as the fallback, its page (trimmed live copies in `fixtures/`), and ordering mirrors by them (`src/slum.js`). |
 | `netguard.test.mjs` | Private, loopback, link-local, carrier-grade NAT and IPv6 forms are refused; public addresses pass (`src/netguard.js`). |

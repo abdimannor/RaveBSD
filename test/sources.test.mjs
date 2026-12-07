@@ -280,6 +280,15 @@ console.log('All sources tests passed.');
     assert.equal(cards[2].coverUrl, '');
     assert.equal(cards[3].title, 'Ström & tid');
     assert.ok(!JSON.stringify(cards).includes('fake-token'), 'the session token on a card is never kept');
+    // Live pages carry a hidden decoy card that repeats the query as title, author and publisher: never a result,
+    // and a page with no hits but the decoy is an empty answer.
+    const live = fs.readFileSync(new URL('./fixtures/zlib-search-live.html', import.meta.url), 'utf8');
+    const [hits, none] = live.split('<!-- zero hits -->');
+    const liveCards = parseZlibCards(hits, 'https://z-library.sk');
+    assert.deepEqual(liveCards.map(c => c.title), ['Orality and Literacy (New Accents)', 'Orality, Literacy and Performance in the Ancient World', 'Orality, Literacy, Memory in the Ancient Greek and Roman World']);
+    assert.deepEqual([liveCards[0].author, liveCards[0].publisher, liveCards[0].directUrl], ['Walter J. Ong', 'Routledge', 'https://z-library.sk/dl/ElZlgEE4wK']);
+    assert.deepEqual(parseZlibCards(none, 'https://z-library.sk'), []);
+    assert.equal(zlibPageState(none), 'solved');
     // The verify view's reading of a page: a check waits for a person, a loaded search page (even an empty one)
     // means the check is passed.
     assert.equal(zlibPageState('<html><body><div id="diamwall">DiamWall</div></body></html>'), 'captcha');

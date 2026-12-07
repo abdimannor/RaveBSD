@@ -1520,12 +1520,20 @@ async function zlibEnsureSession() {
 //     year="1987" extension="pdf" filesize="9.40 MB"><img data-src="cover"><div slot="title">Title</div>
 //     <div slot="author">Name; Name</div><div slot="note"></div></z-bookcard>
 // The author slot can be empty, and some cards carry the name in an author attribute instead. A slot that only
-// repeats the title (seen on the shelf: a book filed with its title as the author) is no author at all.
+// repeats the title is no author at all.
+// Every search page also holds a decoy card for scrapers (seen live 2026-12-07, on zero-hit pages too): its
+// wrapper is hidden from people (hidden, aria-hidden), the card has a nofollow attribute, and its title, author
+// and publisher all repeat the query, with a made-up year and size. A person never sees it, so it is skipped.
 export function parseZlibCards(html, domain) {
     const out = [];
     const cardRe = /<z-bookcard\s([^>]*)>([\s\S]*?)<\/z-bookcard>/g;
-    let m;
+    let m, prevEnd = 0;
     while ((m = cardRe.exec(html))) {
+        // The card's own wrapper: the last book-item opened after the previous card closed.
+        const wrapAt = html.lastIndexOf('<div class="book-item', m.index);
+        const wrapper = wrapAt >= prevEnd ? html.slice(wrapAt, html.indexOf('>', wrapAt) + 1) : '';
+        prevEnd = cardRe.lastIndex;
+        if (/\shidden[\s=>]|aria-hidden="true"/.test(wrapper) || /(?:^|\s)nofollow(?:[\s=]|$)/.test(m[1])) continue;
         const attr = n => decodeEntities((m[1].match(new RegExp('(?:^|\\s)' + n + '="([^"]*)"')) || [])[1] || '').trim();
         const slot = n => strip((m[2].match(new RegExp('<div slot="' + n + '"[^>]*>([\\s\\S]*?)</div>')) || [])[1] || '');
         const title = slot('title');
