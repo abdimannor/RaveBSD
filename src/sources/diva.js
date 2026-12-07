@@ -63,7 +63,7 @@ export default {
     id: 'diva',
     name: 'DiVA',
     kinds: ['ebooks'],
-    group: 'academic',
+    group: 'swedish',
     info: 'Swedish theses and reports · open PDFs',
     async search(query, mode, opts) {
         let url = divaUrl(query), cookie = '';
