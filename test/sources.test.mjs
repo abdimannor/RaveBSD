@@ -3,7 +3,7 @@
 // Each block tests one helper. When you add parsing or ranking code, add a block here.
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import worker, { parseFilesizeBytes, royallibUnitChar, get, withDeadline, withEdgeCache, rankMirrors, fetchFirstValid, scoreResult, tokenCoverage, currentUA, setUserAgentMode, BROWSER_UA, RAVE_UA, parseOpts, relevance, relevanceBand, interleaveGroups, isbnOf, libgenSearchParams, getResult, parseLibgenTable, parseLibgenTitleCell, isPlaceholderPage, freshLibgenLink, sourceHealth } from '../src/sources.js';
+import worker, { parseFilesizeBytes, royallibUnitChar, get, withDeadline, withEdgeCache, rankMirrors, fetchFirstValid, scoreResult, tokenCoverage, currentUA, setUserAgentMode, BROWSER_UA, RAVE_UA, parseOpts, relevance, relevanceBand, interleaveGroups, isbnOf, libgenSearchParams, getResult, parseLibgenTable, parseLibgenTitleCell, isPlaceholderPage, freshLibgenLink, sourceHealth, parseZlibCards, zlibPageState } from '../src/sources.js';
 
 import fs from 'node:fs';
 import { LANGS, langOf } from '../src/sources.js';
@@ -259,6 +259,27 @@ console.log('All sources tests passed.');
         assert.equal(await freshLibgenLink('9517d01e5ad25a72f9306c3a68cef5b0'), '', 'no download link from a placeholder ads.php');
     } finally { globalThis.fetch = realFetch; }
     console.log('LibGen placeholder: ok');
+}
+
+// Z-Library guest cards: the author comes from its slot or the author attribute, and a slot that only repeats the
+// title is no author. Removed books are left out.
+{
+    const cards = parseZlibCards(fs.readFileSync(new URL('./fixtures/zlib-search.html', import.meta.url), 'utf8'), 'https://z-library.sk');
+    assert.deepEqual(cards.map(c => c.author), ['William A. Graham', 'Walter J. Ong', '', 'Lindqvist, Anna, Berg, Per']);
+    assert.equal(cards[0].title, 'Beyond the Written Word: Oral Aspects of Scripture in the History of Religion');
+    assert.deepEqual([cards[0].year, cards[0].format, cards[0].filesize, cards[0].publisher], ['1987', 'pdf', 9.4e6, 'Cambridge University Press']);
+    assert.equal(cards[0].directUrl, 'https://z-library.sk/dl/2513701/a1b2c3');
+    assert.equal(cards[0].downloadUrl, 'https://z-library.sk/book/2513701/7c2e9a/beyond-the-written-word.html');
+    assert.equal(cards[2].coverUrl, '');
+    assert.equal(cards[3].title, 'Ström & tid');
+    assert.ok(!JSON.stringify(cards).includes('fake-token'), 'the session token on a card is never kept');
+    // The verify view's reading of a page: a check waits for a person, a loaded search page (even an empty one)
+    // means the check is passed.
+    assert.equal(zlibPageState('<html><body><div id="diamwall">DiamWall</div></body></html>'), 'captcha');
+    assert.equal(zlibPageState('<html><head><title>Just a moment...</title></head></html>'), 'captcha');
+    assert.equal(zlibPageState('<div id="searchResultBox"><div class="notFound">On your request nothing has been found</div></div>'), 'solved');
+    assert.equal(zlibPageState('<html><body></body></html>'), 'loading');
+    console.log('Z-Library cards: ok');
 }
 
 // A cached search answer outlives the result store, which keeps only the newest results: every answer, cached

@@ -30,7 +30,7 @@
 import { browserGet, browserFetch, browserAvailable, verifyWindowOpen } from './browser.js';
 import { slumOrder } from './slum.js';
 import { LANGS, langOf } from './lang.js';
-import { stripHtml } from './entities.js';
+import { stripHtml, decodeEntities } from './entities.js';
 
 const CORS = {
     'Access-Control-Allow-Origin':  '*',
@@ -1414,6 +1414,15 @@ let zlibError = '';
 // Z-Library's domains sit behind DiamWall, a bot check with an "I'm not a robot" box. Like Anna's Archive, a
 // person passes it once in the server's browser (Settings, verification view); RaveBSD never solves it itself.
 const isDiamWall = t => /DiamWall/.test(t);
+// Any bot check page in the background browser: DiamWall, or the Cloudflare check some domains show. A check
+// stops the search at once and waits for a person (Verify view); RaveBSD never waits for one to clear by itself.
+const isZlibChallenge = t => isDiamWall(t) || /<title>Just a moment\.\.\.<\/title>|challenges\.cloudflare\.com\/|\bcf-chl-/i.test(t);
+// A search page that finished loading: cards, or the result box with nothing in it. searchResultBox and notFound
+// come from Z-Library's own markup as other clients read it; not yet seen live from this network.
+const zlibSearchLoaded = t => t.includes('<z-bookcard') || t.includes('id="searchResultBox"') || /class="[^"]*\bnotFound\b/.test(t);
+// Ready to judge: a check, a search page, or some other page that has loaded (an error or parked page, so the
+// next domain is tried at once instead of after the timeout). about:blank after a failed load is tiny.
+const zlibPageReady = t => isZlibChallenge(t) || zlibSearchLoaded(t) || t.length > 1500;
 let zlibWall = ''; // the domain whose check is waiting for a person
 export const zlibStatus = () => ({ error: zlibError, needsVerify: !!zlibWall });
 // The domain whose wall was seen, else the first that answers at all (some never do).
@@ -1422,11 +1431,10 @@ export async function zlibVerifyUrl() {
     if (!zlibWall) zlibWall = await Promise.any((await orderedMirrors('zlibrary', ZLIB_DOMAINS)).map(d => get(d + '/', 6000, {}, { redirect: 'manual' }).then(() => d))).catch(() => '');
     return (zlibWall || ZLIB_DOMAINS[0]) + '/s/dune';
 }
-export const zlibPageState = html => isDiamWall(html) ? 'captcha' : html.includes('<z-bookcard') ? 'solved' : 'loading';
+export const zlibPageState = html => isZlibChallenge(html) ? 'captcha' : zlibSearchLoaded(html) ? 'solved' : 'loading';
 export async function zlibRecheck() {
-    const t0 = Date.now();
-    const html = await browserGet(await zlibVerifyUrl(), { timeoutMs: 15000, isReady: t => t.includes('<z-bookcard') || (isDiamWall(t) && Date.now() - t0 > 8000) });
-    const solved = !!html && !isDiamWall(html);
+    const html = await browserGet(await zlibVerifyUrl(), { timeoutMs: 15000, isReady: zlibPageReady });
+    const solved = !!html && !isZlibChallenge(html) && zlibSearchLoaded(html);
     if (solved) { zlibWall = ''; zlibSession = null; }
     return solved;
 }
@@ -1474,38 +1482,50 @@ async function zlibEnsureSession() {
     return zlibLogin();
 }
 
-// No account: the site's own search page in the background browser (its proof-of-work script runs by
-// itself). Same cards a visitor sees; downloads then need the site's guest quota or a login.
+// No account: the site's own search page in the background browser. Same cards a visitor sees; downloads then
+// need the site's guest quota or a login. A card (shape as Z-Library serves it, 2026):
+//   <z-bookcard id=".." href="/book/.." download="/dl/.." deleted="0" publisher=".." language="english"
+//     year="1987" extension="pdf" filesize="9.40 MB"><img data-src="cover"><div slot="title">Title</div>
+//     <div slot="author">Name; Name</div><div slot="note"></div></z-bookcard>
+// The author slot can be empty, and some cards carry the name in an author attribute instead. A slot that only
+// repeats the title (seen on the shelf: a book filed with its title as the author) is no author at all.
 export function parseZlibCards(html, domain) {
     const out = [];
     const cardRe = /<z-bookcard\s([^>]*)>([\s\S]*?)<\/z-bookcard>/g;
     let m;
     while ((m = cardRe.exec(html))) {
-        const attr = n => ((m[1].match(new RegExp('\\b' + n + '="([^"]*)"')) || [])[1] || '');
-        const slot = n => strip((m[2].match(new RegExp('<div slot="' + n + '">([\\s\\S]*?)</div>')) || [])[1] || '');
+        const attr = n => decodeEntities((m[1].match(new RegExp('(?:^|\\s)' + n + '="([^"]*)"')) || [])[1] || '').trim();
+        const slot = n => strip((m[2].match(new RegExp('<div slot="' + n + '"[^>]*>([\\s\\S]*?)</div>')) || [])[1] || '');
         const title = slot('title');
         if (!title || !attr('href') || attr('deleted') === '1') continue;
+        const authors = [slot('author'), attr('author')].map(a => a.split(/\s*;\s*/).filter(Boolean).join(', '));
+        const author = authors.find(a => a && fold(a) !== fold(title)) || '';
         const size = attr('filesize').match(/([\d.]+)\s*(KB|MB|GB)/i);
+        const cover = (m[2].match(/<img\b[^>]*\bdata-src="([^"]+)"/) || [])[1];
         out.push({
-            title, author: slot('author'), year: attr('year'), language: attr('language'),
+            title, author, year: attr('year'), language: attr('language'), publisher: attr('publisher'),
             format: attr('extension').toLowerCase(), filesize: size ? parseFilesizeBytes(size[1], size[2].toUpperCase()) : 0,
             source: 'Z-Library', downloadUrl: domain + attr('href'),
             ...(attr('download') ? { directUrl: domain + attr('download') } : {}),
-            coverUrl: (isHttpUrl((m[2].match(/<img data-src="([^"]+)"/) || [])[1]) ? m[2].match(/<img data-src="([^"]+)"/)[1] : ''),
+            coverUrl: isHttpUrl(cover) ? cover : '',
         });
     }
     return out;
 }
 
+// One page load per domain, judged as soon as it has loaded: a bot check stops here and asks for a person, a
+// loaded search page is the answer (zero hits included), and only a page that did not load moves on to the next
+// domain. The whole thing stays inside the search's 30 s deadline.
 async function searchZlibraryGuest(query) {
+    if (!(await browserAvailable())) return Object.assign([], { unavailable: true });
+    const started = Date.now();
     for (const d of (await orderedMirrors('zlibrary', ZLIB_DOMAINS)).slice(0, 3)) {
-        // The wall can also wave a browser through after a few seconds, so it only counts once it has stayed up.
-        const t0 = Date.now();
-        const html = await browserGet(`${d}/s/${encodeURIComponent(query)}`, { timeoutMs: 15000, isReady: h => h.includes('<z-bookcard') || (isDiamWall(h) && Date.now() - t0 > 8000) });
-        if (html && isDiamWall(html)) { wallError(d); break; }
-        if (html) { if (zlibWall === d) zlibWall = ''; return parseZlibCards(html, d).slice(0, 50); }
+        if (Date.now() - started > 14000) break;
+        const html = await browserGet(`${d}/s/${encodeURIComponent(query)}`, { timeoutMs: 8000, isReady: zlibPageReady });
+        if (html && isZlibChallenge(html)) { wallError(d); return Object.assign([], { unavailable: true }); }
+        if (html && zlibSearchLoaded(html)) { if (zlibWall === d) zlibWall = ''; return parseZlibCards(html, d).slice(0, 50); }
     }
-    return Object.assign([], { unavailable: true });
+    throw new Error('Z-Library did not load in the background browser');
 }
 
 async function searchZlibrary(query, mode) {
