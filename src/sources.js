@@ -242,30 +242,34 @@ export function parseFilesizeBytes(numStr, unitStr) {
 
 // LibGen's title cell packs the series, title, edition, ISBNs, a format badge and (for comics) image sizes into
 // one <td>: <b>SERIES 12</b><br><a href="edition.php?id=..">TITLE <i>EDITION</i></a><br><a ..>ISBNs</a>.
-// The title is the text of the first edition.php link, without its <i>edition</i>; the series is the bold text
-// before it, its volume number kept apart. So a file is named "Orality and Literacy", not
-// "New Accents · Orality and Literacy 2". Articles read "Book || Chapter": the chapter is the title and the
-// book goes into series. title="..." attributes are stripped first because they can contain a literal "<br>".
+// The title is the text of the first edition.php link that has any, without its <i>edition</i>. The series is
+// the bold line before it, its volume number kept apart, so a file is named "Orality and Literacy", not
+// "New accents (Routledge (Firm)) · Orality and Literacy". Articles put the journal in the bold line (a
+// series.php link, then the issue) and read "Book || Chapter": the chapter is the title, the book the series.
+// title="..." attributes are stripped first because they can contain a literal "<br>".
+const EDITION_LINE = /\b(?:\d+(?:st|nd|rd|th)|anniversary|revised|new|enlarged)\b[^;]*\bed(?:ition|\.|\b)|\bedition\b/i;
 export function parseLibgenTitleCell(titleCell) {
-    let isbn = '';
-    const isbnMatch = titleCell.match(/<font color="green">\s*([^<]+)<\/font>/i);
-    if (isbnMatch) isbn = isbnMatch[1].split(';')[0].trim();
-    const cell = titleCell.replace(/\stitle="[^"]*"/gi, '');
+    const cell = String(titleCell || '').replace(/\stitle="[^"]*"/gi, '');
+    // The green lines are ISBNs or, for articles, a DOI.
+    const greens = [...cell.matchAll(/<font color="green">\s*([^<]+)<\/font>/gi)].map(m => m[1].trim());
+    const isbn = (greens.find(g => !/^doi:/i.test(g)) || '').split(';')[0].trim();
+    const doi = (greens.find(g => /^doi:/i.test(g)) || '').replace(/^doi:\s*/i, '');
 
     const linkRe = /<a\b[^>]*href="[^"]*edition\.php\?id=\d+[^"]*"[^>]*>([\s\S]*?)<\/a>/gi;
     for (const m of cell.matchAll(linkRe)) {
         if (/<font color="green">/i.test(m[1])) continue; // the ISBN and DOI lines link to the same page
         const ed = m[1].match(/<i>([\s\S]*?)<\/i>\s*$/i);
-        let title = strip(m[1].replace(/<i>[\s\S]*?<\/i>\s*$/i, ''));
-        if (!title) continue;
-        // Only the first bold line counts: a second one repeats the series without its number, and
-        // "Series A 367; Series B 10" names two series, of which the first is kept.
-        const bold = [...cell.slice(0, m.index).matchAll(/<b>([\s\S]*?)<\/b>/gi)].map(b => strip(b[1])).find(Boolean) || '';
-        let [, series, seriesIndex] = bold.split(';')[0].trim().match(/^(.*?)[\s,]*(?:(?:№|#|No\.|vol\.|volume)\s*)?(\d{1,4}[a-z]?)$/i) || [, bold.split(';')[0].trim(), ''];
-        const [book, chapter] = title.split(/\s*\|\|\s*/);
-        if (chapter) { title = chapter; series = book; seriesIndex = ''; }
-        else title = book;
-        return { title, series: series || '', seriesIndex: seriesIndex || '', edition: ed ? strip(ed[1]) : '', isbn };
+        const text = strip(m[1].replace(/<i>[\s\S]*?<\/i>\s*$/i, ''));
+        if (!text) continue; // a journal's issue link inside the bold line, or a cover image
+        let { series, seriesIndex, edition } = libgenSeriesLine(cell.slice(0, m.index));
+        if (ed && strip(ed[1])) edition = strip(ed[1]);
+        let title = text;
+        const parts = text.split(/\s*\|\|\s*/);
+        if (parts.length > 1) {
+            title = parts.slice(1).join(' ') || parts[0];
+            if (parts[1]) { series = parts[0]; seriesIndex = ''; }
+        }
+        return { title, series, seriesIndex, edition, isbn, doi };
     }
 
     // A layout without an edition link: the old way, every line of the cell joined, repeats dropped.
@@ -287,7 +291,27 @@ export function parseLibgenTitleCell(titleCell) {
         segments.push(t);
     });
 
-    return { title: segments.join(' · '), series: '', seriesIndex: '', edition: '', isbn };
+    return { title: segments.join(' · '), series: '', seriesIndex: '', edition: '', isbn, doi };
+}
+
+// The bold line above a LibGen title: "Mnemosyne Supplements 298", "<a series.php>Sophia Studies</a> №6",
+// "<a series.php>Journal</a><a edition.php><i>2006 vol. 18</i></a> pp.89—103" (an article), and sometimes an
+// edition statement ("30th anniversary ed.; 3rd ed") where a series would be.
+function libgenSeriesLine(before) {
+    const none = { series: '', seriesIndex: '', edition: '' };
+    const b = before.match(/<b>([\s\S]*?)<\/b>/i);
+    if (!b) return none;
+    const seriesLink = b[1].match(/<a\b[^>]*href="[^"]*series\.php[^"]*"[^>]*>([\s\S]*?)<\/a>/i);
+    if (seriesLink) {
+        const rest = strip(b[1].replace(/<a\b[\s\S]*?<\/a>/gi, ''));
+        const num = rest.match(/^(?:№|#|no\.?|vol\.?|volume)?\s*(\d{1,4}[a-z]?)$/i);
+        return { series: strip(seriesLink[1]), seriesIndex: num ? num[1] : '', edition: '' };
+    }
+    const line = strip(b[1]).split(';')[0].trim();
+    if (!line) return none;
+    if (EDITION_LINE.test(line)) return { ...none, edition: line };
+    const m = line.match(/^(.*?)[\s,]*(?:(?:№|#|no\.|vol\.|volume)\s*)?(\d{1,4}[a-z]?)$/i);
+    return m && m[1] ? { series: m[1], seriesIndex: m[2], edition: '' } : { series: line, seriesIndex: '', edition: '' };
 }
 
 // Lowercase, punctuation stripped, spaces collapsed, so "Hollywood, Ending"
@@ -414,11 +438,14 @@ async function searchLibgen(query, mode) {
         text => text.includes('tablelibgen'),
         { headers: { 'Cookie': 'covers=on' }, hedge: 3, ms: 15000 }
     );
-    const html = found.text;
-    const mirror = found.mirror;
+    if (!found.text) return [];
+    return parseLibgenTable(found.text, found.mirror);
+}
 
-    if (!html) return [];
-
+// The rows of a LibGen search page. With covers on, the first cell is the cover: an edition.php link around an
+// <img>, whose src is empty when there is no cover. That cell has no text, which is how it is told apart from
+// the title cell (rows without a cover used to be read from the wrong column and dropped).
+export function parseLibgenTable(html, mirror) {
     const tStart = html.indexOf('id="tablelibgen"');
     const tEnd   = html.indexOf('</table>', tStart);
     if (tStart === -1 || tEnd === -1) return [];
@@ -438,19 +465,14 @@ async function searchLibgen(query, mode) {
         if (cells.length < 9) continue;
 
         const firstCell = cells[1] || '';
-        const hasCover  = /covers/.test(firstCell);
-        const o = hasCover ? 1 : 0;
+        const o = /<img\b/i.test(firstCell) && !strip(firstCell) ? 1 : 0;
 
-        // Relative thumbnail path, e.g. /covers/0/MD5-s.jpg or
-        // /fictioncovers/1234000/MD5.jpg. Made absolute, used as-is.
+        // Relative thumbnail path, e.g. /covers/0/MD5-s.jpg or /fictioncovers/1234000/MD5.jpg. Made absolute.
         let coverUrl = '';
-        if (hasCover) {
-            const imgMatch = firstCell.match(/src="([^"]+)"/i);
-            if (imgMatch) {
-                const src = imgMatch[1];
-                const absolute = /^https?:\/\//i.test(src) ? src : mirror + src;
-                coverUrl = isHttpUrl(absolute) ? absolute : '';
-            }
+        const src = o ? (firstCell.match(/<img\b[^>]*\bsrc="([^"]+)"/i) || [])[1] : '';
+        if (src) {
+            const absolute = /^https?:\/\//i.test(src) ? src : mirror + src;
+            coverUrl = isHttpUrl(absolute) ? absolute : '';
         }
 
         const titleCell = cells[1 + o] || '';
@@ -458,7 +480,7 @@ async function searchLibgen(query, mode) {
         if (!idMatch) continue;
         const bookId = idMatch[1];
 
-        const { title: rawTitle, isbn } = parseLibgenTitleCell(titleCell);
+        const { title: rawTitle, series, seriesIndex, edition, isbn } = parseLibgenTitleCell(titleCell);
         if (!rawTitle) continue;
 
         const author    = strip(cells[2 + o] || '');
@@ -477,11 +499,6 @@ async function searchLibgen(query, mode) {
         const szM = size.match(/([\d.]+)\s*(k|m|g)b?/i);
         if (szM) filesize = parseFilesizeBytes(szM[1], szM[2]);
 
-        if (!md5 && !bookId) continue;
-
-        // No fallback cover guess: fictioncovers/ vs covers/ path can't be
-        // known without extra metadata, so coverUrl only comes from the table.
-
         results.push({
             title:       rawTitle,
             author:      author.slice(0, 100),
@@ -490,6 +507,9 @@ async function searchLibgen(query, mode) {
             language,
             pages:       pages === '0' ? '' : pages,
             isbn,
+            series,
+            seriesIndex,
+            edition,
             filesize,
             format:      ext,
             source:      'Library Genesis',

@@ -3,7 +3,7 @@
 // Each block tests one helper. When you add parsing or ranking code, add a block here.
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import worker, { parseFilesizeBytes, royallibUnitChar, get, withDeadline, withEdgeCache, rankMirrors, fetchFirstValid, scoreResult, tokenCoverage, currentUA, setUserAgentMode, BROWSER_UA, RAVE_UA, parseOpts, relevance, relevanceBand, interleaveGroups, isbnOf, libgenSearchParams, getResult } from '../src/sources.js';
+import worker, { parseFilesizeBytes, royallibUnitChar, get, withDeadline, withEdgeCache, rankMirrors, fetchFirstValid, scoreResult, tokenCoverage, currentUA, setUserAgentMode, BROWSER_UA, RAVE_UA, parseOpts, relevance, relevanceBand, interleaveGroups, isbnOf, libgenSearchParams, getResult, parseLibgenTable, parseLibgenTitleCell } from '../src/sources.js';
 
 import fs from 'node:fs';
 import { LANGS, langOf } from '../src/sources.js';
@@ -207,6 +207,38 @@ console.log('All sources tests passed.');
     assert.deepEqual(text.getAll('columns[]'), ['t', 'a']);
     assert.deepEqual(libgenSearchParams('x', 'audiobooks').getAll('topics[]'), ['a', 'm']);
     console.log('libgenSearchParams: ok');
+}
+
+// LibGen search rows, from a trimmed live libgen.li page (covers on). Rows without a cover are kept, and the
+// series and edition are split off the title, so files are named after the book alone.
+{
+    const rows = parseLibgenTable(fs.readFileSync(new URL('./fixtures/libgen-search.html', import.meta.url), 'utf8'), 'https://libgen.li');
+    assert.equal(rows.length, 8, 'every row is read, with or without a cover');
+    const by = md5 => rows.find(r => r.md5.startsWith(md5));
+    // No cover: the empty cover cell is skipped, not read as the title.
+    assert.equal(by('B7BFB1').coverUrl, '');
+    assert.match(by('B7BFB1').title, /^VIRTUALIZING THE WORD/);
+    assert.equal(by('45F051').coverUrl.startsWith('https://libgen.li/'), true);
+    // "New accents (Routledge (Firm))" in bold is the series.
+    assert.deepEqual([by('45F051').title, by('45F051').series, by('45F051').edition],
+        ['Orality and Literacy: The Technologizing of the Word', 'New accents (Routledge (Firm))', '']);
+    assert.equal(by('45F051').author, 'Walter J. Ong');
+    assert.equal(by('45F051').format, 'epub');
+    // The <i>2</i> after the title is the edition, not part of the title.
+    assert.deepEqual([by('BB1E45').title, by('BB1E45').edition], ['Orality and Literacy (New Accents)', '2']);
+    // A volume number is kept apart from the series: "Mnemosyne Supplements 298", "<a>Sophia Studies</a> №6".
+    assert.deepEqual([by('9517D0').series, by('9517D0').seriesIndex], ['Mnemosyne Supplements', '298']);
+    assert.deepEqual([by('64A849').series, by('64A849').seriesIndex, by('64A849').edition],
+        ['Sophia Studies in Cross-cultural Philosophy of Traditions and Cultures', '6', '1']);
+    // An edition statement in the bold line is not a series.
+    assert.deepEqual([by('47943E').series, by('47943E').edition], ['', '30th anniversary ed.']);
+    // Articles: "Book || Chapter", the chapter is the title. The DOI line is not an ISBN.
+    assert.deepEqual([by('F4710A').title, by('F4710A').series, by('F4710A').isbn],
+        ['Orality, Literacy, and Medieval Textualization', 'Oral and Written Traditions in the Middle Ages', '']);
+    // The journal from a series.php link, without the issue and pages that follow it.
+    const article = parseLibgenTitleCell('<b><a href="series.php?id=12104">Journal of African Cultural Studies   </a><a href="edition.php?id=37686611"><i> 2006-jun vol. 18 iss. 1</i></a> pp.89—103</b><br><a href="edition.php?id=37686611">War and remembrance <i></i></a><br><a href="edition.php?id=37686611"><i><font color="green">DOI: 10.1080/13696850600750335</font></a></i>');
+    assert.deepEqual([article.title, article.series, article.seriesIndex, article.doi], ['War and remembrance', 'Journal of African Cultural Studies', '', '10.1080/13696850600750335']);
+    console.log('LibGen rows and title cells: ok');
 }
 
 // A cached search answer outlives the result store, which keeps only the newest results: every answer, cached
