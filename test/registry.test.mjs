@@ -22,7 +22,8 @@ async function stream(path) {
 // registerSource refuses ids the router could not reach or that would shadow a built-in source.
 {
     const ok = { name: 'X', kinds: ['ebooks'], search: async () => [] };
-    for (const id of ['Upper', 'with-dash', 'digits1', '', 'all', 'libgen', 'annas']) assert.throws(() => registerSource({ ...ok, id }), /lowercase letters|already used/, id);
+    for (const id of ['Upper', 'with-dash', 'digits1', '', 'all', 'libgen', 'annas', 'zlib']) assert.throws(() => registerSource({ ...ok, id }), /lowercase letters|already used/, id);
+    for (const keysFrom of ['zlib', 'mobilism', 'annas']) assert.throws(() => registerSource({ ...ok, id: 'borrower', keysFrom }), /built-in/, keysFrom);
     assert.throws(() => registerSource({ id: 'nokinds', name: 'X', search: async () => [] }), /kinds/);
     assert.throws(() => registerSource({ id: 'nosearch', name: 'X', kinds: ['ebooks'] }), /search/);
     registerSource({ ...ok, id: 'twice' });

@@ -34,9 +34,10 @@ const SEARCH_MS = 15000;
 const sources = new Map();
 const notes = new Map(); // id -> what the last search said about itself (needsKey), shown in Settings
 
-// Ids the router and sources.js already use: a module named like one would shadow it.
+// Ids the router and sources.js already use: a module named like one would shadow it. 'zlib' is where
+// server.js keeps the Z-Library login, so a module by that name (or with keysFrom: 'zlib') would get it.
 const TAKEN = new Set(['all', 'libgen', 'annas', 'archive', 'gutenberg', 'openstax', 'libretexts', 'memoryoftheworld', 'royallib',
-    'zlibrary', 'mobilism', 'audiobookbay', 'librivox', 'audiobooksbee']);
+    'zlibrary', 'zlib', 'mobilism', 'audiobookbay', 'librivox', 'audiobooksbee']);
 
 export function registerSource(s) {
     if (!s || !/^[a-z]+$/.test(s.id || '')) throw new Error(`A source id must be lowercase letters only, got "${s && s.id}"`);
@@ -44,6 +45,8 @@ export function registerSource(s) {
     if (sources.has(s.id)) throw new Error(`A source with the id "${s.id}" is already registered`);
     if (!s.name || typeof s.search !== 'function') throw new Error(`Source "${s.id}" needs a name and a search()`);
     if (!Array.isArray(s.kinds) || !s.kinds.length) throw new Error(`Source "${s.id}" needs kinds, like ['ebooks']`);
+    // Keys are only shared between registry sources, never borrowed from a built-in source's login.
+    if (s.keysFrom && TAKEN.has(s.keysFrom)) throw new Error(`Source "${s.id}" cannot use the keys of the built-in source "${s.keysFrom}"`);
     sources.set(s.id, Object.freeze({ ...s, kinds: [...s.kinds], secrets: s.secrets ? s.secrets.map(f => ({ ...f })) : [] }));
     return sources.get(s.id);
 }
