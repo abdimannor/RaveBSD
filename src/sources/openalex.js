@@ -11,7 +11,7 @@
 // university on SUNET). A free key from openalex.org/settings/api gets its own budget; it is entered in
 // Admin > Libraries and sent only to api.openalex.org. Keys never appear in errors (redact()).
 import { langOf } from '../lang.js';
-import { decodeEntities } from '../entities.js';
+import { decodeEntities, stripHtml } from '../entities.js';
 
 const API = 'https://api.openalex.org/works';
 const SELECT = 'id,title,doi,language,publication_year,authorships,best_oa_location,locations,type';
@@ -51,10 +51,15 @@ export function parseOpenAlex(json, { socarxiv = false } = {}) {
             page = id ? `https://osf.io/${id}` : '';
         }
         pdf = pdf || (locs.find(l => l.pdf_url) || {}).pdf_url || '';
+        // OSF's versioned link (osf.io/<id>_v3/download) answers with its web app's HTML, not the file; the
+        // unversioned one redirects to the latest version's file.
+        const osfVersioned = pdf.match(/^https?:\/\/osf\.io\/([a-z0-9]{5})_v\d+\/download\/?$/i);
+        if (osfVersioned) pdf = `https://osf.io/${osfVersioned[1]}/download`;
         if (!/^https?:\/\//i.test(pdf) || !w.title) continue;
         const doi = String(w.doi || '').replace(/^https?:\/\/(dx\.)?doi\.org\//i, '');
         out.push({
-            title: decodeEntities(String(w.title).replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim(),
+            // Titles come with markup (<i>) and sometimes with it escaped (&lt;i&gt;): both are cut.
+            title: stripHtml(decodeEntities(String(w.title).replace(/<[^>]+>/g, ''))),
             author: (w.authorships || []).slice(0, 3).map(a => a.author && a.author.display_name).filter(Boolean).join(', '),
             year: w.publication_year ? String(w.publication_year) : '',
             format: 'pdf',

@@ -62,6 +62,13 @@ function fakeFetch(...answers) {
     assert.equal(rs[0].pageUrl, 'https://osf.io/96fd2');
     assert.equal(rs[0].doi, '10.1080/14616696.2020.1793215');
     assert.equal(rs[2].pageUrl, 'https://osf.io/h8aqe');
+    // OpenAlex also lists OSF's versioned link, which serves OSF's web app (HTML), not the PDF (checked live).
+    const versioned = { results: [{ id: 'https://openalex.org/W1', title: '&lt;i&gt;Social&lt;/i&gt; trust', locations: [{ pdf_url: 'https://osf.io/nka6s_v3/download', landing_page_url: 'https://osf.io/nka6s_v3', source: { id: 'https://openalex.org/S4306401238' } }] }] };
+    for (const socarxiv of [true, false]) {
+        const [r] = parseOpenAlex(versioned, { socarxiv });
+        assert.equal(r.directUrl, 'https://osf.io/nka6s/download', 'the unversioned link, which redirects to the file');
+        assert.equal(r.title, 'Social trust', 'escaped markup is cut from the title');
+    }
     console.log('SocArXiv parse: ok');
 }
 
