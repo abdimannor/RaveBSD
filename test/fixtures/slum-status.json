@@ -1,0 +1,272 @@
+{
+ "generated_at": "2026-12-07T18:43:40.593246+00:00",
+ "instance_label": "US-East-Primary",
+ "sites": [
+  {
+   "id": "annas",
+   "name": "Anna's Archive",
+   "health": "UP",
+   "domains": [
+    {
+     "id": "annas.gl",
+     "url": "https://annas-archive.gl",
+     "section": null,
+     "role": "core",
+     "status": "PROTECTED",
+     "display_status": "PROTECTED",
+     "collecting": false,
+     "last_check": {
+      "timestamp": "2026-12-07T18:42:49.254425+00:00",
+      "http_status": 200,
+      "latency_ms": 628,
+      "cert_expiry": "2027-01-15T11:36:18+00:00",
+      "body_contains_pass": false,
+      "protection_type": "DDoS-Guard"
+     }
+    },
+    {
+     "id": "annas.pk",
+     "url": "https://annas-archive.pk",
+     "section": null,
+     "role": "supplementary",
+     "status": "PROTECTED",
+     "display_status": "PROTECTED",
+     "collecting": false,
+     "last_check": {
+      "timestamp": "2026-12-07T18:42:51.046718+00:00",
+      "http_status": 200,
+      "latency_ms": 2409,
+      "cert_expiry": "2027-02-04T18:22:24+00:00",
+      "body_contains_pass": false,
+      "protection_type": "DDoS-Guard"
+     }
+    },
+    {
+     "id": "annas.gd",
+     "url": "https://annas-archive.gd",
+     "section": null,
+     "role": "supplementary",
+     "status": "PROTECTED",
+     "display_status": "PROTECTED",
+     "collecting": false,
+     "last_check": {
+      "timestamp": "2026-12-07T18:42:51.150602+00:00",
+      "http_status": 200,
+      "latency_ms": 2443,
+      "cert_expiry": "2027-02-08T09:12:25+00:00",
+      "body_contains_pass": false,
+      "protection_type": "DDoS-Guard"
+     }
+    },
+    {
+     "id": "annas.software",
+     "url": "https://software.annas-archive.gl",
+     "section": null,
+     "role": "supplementary",
+     "status": "PROTECTED",
+     "display_status": "PROTECTED",
+     "collecting": false,
+     "last_check": {
+      "timestamp": "2026-12-07T18:42:49.047333+00:00",
+      "http_status": 200,
+      "latency_ms": 474,
+      "cert_expiry": "2027-01-18T00:14:29+00:00",
+      "body_contains_pass": false,
+      "protection_type": "DDoS-Guard"
+     }
+    },
+    {
+     "id": "annas.dl1",
+     "url": "https://yqrii5.org",
+     "section": "download",
+     "role": "supplementary",
+     "status": "UP",
+     "display_status": "UP",
+     "collecting": false,
+     "last_check": {
+      "timestamp": "2026-12-07T18:42:48.929767+00:00",
+      "http_status": 403,
+      "latency_ms": 360,
+      "cert_expiry": "2027-02-02T11:05:30+00:00",
+      "body_contains_pass": true,
+      "protection_type": null
+     }
+    },
+    {
+     "id": "annas.dl2",
+     "url": "https://wbsg8v.xyz",
+     "section": "download",
+     "role": "supplementary",
+     "status": "UP",
+     "display_status": "UP",
+     "collecting": false,
+     "last_check": {
+      "timestamp": "2026-12-07T18:42:49.379124+00:00",
+      "http_status": 403,
+      "latency_ms": 448,
+      "cert_expiry": "2027-02-03T23:06:14+00:00",
+      "body_contains_pass": true,
+      "protection_type": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "libgen",
+   "name": "Library Genesis",
+   "health": "UP",
+   "domains": [
+    {
+     "id": "libgen.bz",
+     "url": "https://libgen.bz",
+     "section": null,
+     "role": "core",
+     "status": "UP",
+     "display_status": "UP",
+     "collecting": false,
+     "last_check": {
+      "timestamp": "2026-12-07T18:42:49.545608+00:00",
+      "http_status": 200,
+      "latency_ms": 557,
+      "cert_expiry": "2027-02-08T03:52:47+00:00",
+      "body_contains_pass": true,
+      "protection_type": null
+     }
+    },
+    {
+     "id": "libgen.gl",
+     "url": "https://libgen.gl",
+     "section": null,
+     "role": "supplementary",
+     "status": "PROTECTED",
+     "display_status": "PROTECTED",
+     "collecting": false,
+     "last_check": {
+      "timestamp": "2026-12-07T18:42:49.706531+00:00",
+      "http_status": 200,
+      "latency_ms": 760,
+      "cert_expiry": "2027-02-25T20:07:07+00:00",
+      "body_contains_pass": null,
+      "protection_type": "Cloudflare"
+     }
+    },
+    {
+     "id": "libgen.la",
+     "url": "https://libgen.la",
+     "section": null,
+     "role": "supplementary",
+     "status": "PROTECTED",
+     "display_status": "PROTECTED",
+     "collecting": false,
+     "last_check": {
+      "timestamp": "2026-12-07T18:42:49.840810+00:00",
+      "http_status": 200,
+      "latency_ms": 253,
+      "cert_expiry": "2027-02-25T11:20:52+00:00",
+      "body_contains_pass": null,
+      "protection_type": "Cloudflare"
+     }
+    },
+    {
+     "id": "libgen.vg",
+     "url": "https://libgen.vg",
+     "section": null,
+     "role": "supplementary",
+     "status": "UP",
+     "display_status": "UP",
+     "collecting": false,
+     "last_check": {
+      "timestamp": "2026-12-07T18:42:50.720653+00:00",
+      "http_status": 200,
+      "latency_ms": 1285,
+      "cert_expiry": "2027-02-08T03:39:33+00:00",
+      "body_contains_pass": true,
+      "protection_type": null
+     }
+    },
+    {
+     "id": "libgen.li",
+     "url": "https://libgen.li",
+     "section": null,
+     "role": "supplementary",
+     "status": "UP",
+     "display_status": "UP",
+     "collecting": false,
+     "last_check": {
+      "timestamp": "2026-12-07T18:42:50.186423+00:00",
+      "http_status": 200,
+      "latency_ms": 558,
+      "cert_expiry": "2027-02-08T03:52:58+00:00",
+      "body_contains_pass": true,
+      "protection_type": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "zlibrary",
+   "name": "Z-Library",
+   "health": "UP",
+   "domains": [
+    {
+     "id": "zlibrary.sk",
+     "url": "https://z-library.sk",
+     "section": null,
+     "role": "supplementary",
+     "status": "PROTECTED",
+     "display_status": "PROTECTED",
+     "collecting": false,
+     "last_check": {
+      "timestamp": "2026-12-07T18:42:17.681041+00:00",
+      "http_status": 517,
+      "latency_ms": 175,
+      "cert_expiry": "2027-02-12T10:21:52+00:00",
+      "body_contains_pass": null,
+      "protection_type": null
+     }
+    },
+    {
+     "id": "zlibrary.zlib",
+     "url": "https://z-lib.sk",
+     "section": null,
+     "role": "core",
+     "status": "PROTECTED",
+     "display_status": "PROTECTED",
+     "collecting": true,
+     "last_check": {
+      "timestamp": "2026-12-07T18:42:17.721155+00:00",
+      "http_status": 517,
+      "latency_ms": 210,
+      "cert_expiry": "2027-02-16T12:12:34+00:00",
+      "body_contains_pass": null,
+      "protection_type": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "Randombook",
+   "name": "Randombook",
+   "health": "UP",
+   "domains": [
+    {
+     "id": "Randombook.pw",
+     "url": "https://libgen.pw",
+     "section": null,
+     "role": "supplementary",
+     "status": "PROTECTED",
+     "display_status": "PROTECTED",
+     "collecting": false,
+     "last_check": {
+      "timestamp": "2026-12-07T18:42:50.224750+00:00",
+      "http_status": 200,
+      "latency_ms": 517,
+      "cert_expiry": "2027-01-06T16:20:40+00:00",
+      "body_contains_pass": false,
+      "protection_type": null
+     }
+    }
+   ]
+  }
+ ]
+}
