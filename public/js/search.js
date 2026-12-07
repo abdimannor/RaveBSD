@@ -14,6 +14,9 @@ const LIBS = {
     libretexts: 'LibreTexts', memoryoftheworld: 'Memory of the World', royallib: 'RoyalLib', zlibrary: 'Z-Library', mobilism: 'Mobilism',
     audiobookbay: 'AudiobookBay', librivox: 'LibriVox', audiobooksbee: 'AudiobooksBee',
 };
+// Sources added through the server's registry (src/sources/) are not listed above: each answer names them in
+// `labels` (id -> display name), kept in S.labels.
+const libName = k => LIBS[k] || S.labels[k] || k;
 const SHORT_SRC = { 'Library Genesis': 'LIBGEN', "Anna's Archive": "ANNA'S", 'Internet Archive': 'ARCHIVE', 'Project Gutenberg': 'GUTENBERG', 'Memory of the World': 'MOTW', 'Z-Library': 'Z-LIBRARY' };
 const srcName = s => (s === 'Library Genesis' ? 'LibGen' : s || '');
 const srcShort = s => SHORT_SRC[s] || String(s || '').toUpperCase();
@@ -28,7 +31,7 @@ const PER_SHELF = 14;
 
 // Everything about the current search lives here, so leaving for the Shelf and coming back keeps it.
 const S = {
-    mode: 'ebooks', q: '', adv: null, results: [], patches: {}, sources: [], answered: [], status: {},
+    mode: 'ebooks', q: '', adv: null, results: [], patches: {}, sources: [], labels: {}, answered: [], status: {},
     searching: false, finished: false, error: '', seq: 0, view: null,
     f: { fmt: 'all', link: 'any', len: 'any', narrator: '', sort: 'best' }, sel: '', page: 0,
     resolved: 0, toResolve: 0, dl: {},
@@ -240,7 +243,8 @@ async function startSearch(q, adv, fromDiscover) {
             // A repeat search answered from memory: everything at once.
             const j = await res.json();
             if (seq !== S.seq) return; // a newer search started meanwhile: this answer is not for it
-            S.sources = Object.keys(j.meta || {}).filter(k => k in LIBS && (j.meta[k] > 0));
+            Object.assign(S.labels, j.labels || {});
+            S.sources = Object.keys(j.meta || {}).filter(k => (k in LIBS || k in S.labels) && (j.meta[k] > 0));
             S.answered = S.sources.slice();
             onEvent({ final: j }, flow);
         }
@@ -254,7 +258,7 @@ async function startSearch(q, adv, fromDiscover) {
 }
 
 function onEvent(ev, flow) {
-    if (ev.sources) { S.sources = ev.sources; if (flow) flow.progress(); return; }
+    if (ev.sources) { S.sources = ev.sources; Object.assign(S.labels, ev.labels || {}); if (flow) flow.progress(); return; }
     if (ev.done) {
         if (!S.answered.includes(ev.done)) S.answered.push(ev.done);
         S.status[ev.done] = ev.status;
@@ -262,7 +266,7 @@ function onEvent(ev, flow) {
         if (flow) flow.progress(); else refreshSoon();
         return;
     }
-    if (ev.final) { setResults(ev.final.results); S.answered = S.sources.slice(); if (flow) flow.progress(); return; }
+    if (ev.final) { Object.assign(S.labels, ev.final.labels || {}); setResults(ev.final.results); S.answered = S.sources.slice(); if (flow) flow.progress(); return; }
     if (ev.error) S.error = ev.error;
 }
 
@@ -328,7 +332,7 @@ function discoverFlow(seq) {
         const n = S.sources.length;
         const next = S.sources.find(s => !S.answered.includes(s));
         const done = S.answered.length;
-        if (n) label.textContent = next ? (phone ? `${LIBS[next] || next}…  ${Math.min(done + 1, n)} of ${n}` : `Asking ${LIBS[next] || next}…   ${Math.min(done + 1, n)} of ${n}`) : `${n} of ${n}`;
+        if (n) label.textContent = next ? (phone ? `${libName(next)}…  ${Math.min(done + 1, n)} of ${n}` : `Asking ${libName(next)}…   ${Math.min(done + 1, n)} of ${n}`) : `${n} of ${n}`;
         if (n) setFill(done / n * 85);
         // Stop waiting for slow libraries once most have answered and there is something to show.
         if (done >= n && n) allInResolve();
@@ -619,7 +623,7 @@ function heading(list) {
     }
     if (S.toResolve && pending > 0) parts.push(`finding direct links ${S.resolved}/${S.toResolve}`);
     // Libraries that ran out of time or failed are named, so a thin result list has an explanation.
-    const missed = Object.entries(S.status).filter(([, st]) => st === 'timeout' || st === 'error').map(([k]) => LIBS[k] || k);
+    const missed = Object.entries(S.status).filter(([, st]) => st === 'timeout' || st === 'error').map(([k]) => libName(k));
     if (missed.length && !S.searching) parts.push(`${missed.join(', ')} did not answer in time`);
     const progress = total ? (answered / total) * (S.toResolve ? 0.5 + 0.5 * S.resolved / S.toResolve : 1) : 0;
     const busy = (total && answered < total) || pending > 0 || S.searching;
