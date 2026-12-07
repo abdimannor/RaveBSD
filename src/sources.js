@@ -15,7 +15,9 @@
 //   /dl/zlib?id=&hash=                           redirect to a Z-Library file (counts toward the account's daily limit)
 //   /torrent?id=                                 the .torrent file for a resolved magnet result, from public torrent caches
 //
-// Adding a source:
+// Adding a source: new sources are one file each in src/sources/, registered through src/registry.js (its header
+// has the contract). runFullSearch, meta counts, resolvers, /search/<id>, labels and server.js's LIBRARIES pick
+// them up from the registry. The steps below are for the scrapers that live in this file:
 //   1. Write searchX(query, mode) that returns an array of results. Use get() for requests, and catch
 //      errors and return [] so one broken site never breaks a search.
 //   2. A result has: title, author, year, format, filesize (bytes), language, source (display name),
@@ -31,6 +33,8 @@ import { browserGet, browserFetch, browserAvailable, verifyWindowOpen } from './
 import { slumOrder } from './slum.js';
 import { LANGS, langOf } from './lang.js';
 import { stripHtml, decodeEntities } from './entities.js';
+import { registered, findSource, sourceNamed, sourceLabels, runSource, resolveWith } from './registry.js';
+import './sources/index.js';
 
 const CORS = {
     'Access-Control-Allow-Origin':  '*',
@@ -1766,6 +1770,9 @@ export const setSearchGate = fn => { searchBlocked = fn; };
 // How each source did in its most recent search: ok, unavailable, error or timeout. Shown in Settings.
 export const sourceHealth = {};
 export const RESOLVABLE = new Set(['Library Genesis', "Anna's Archive", 'RoyalLib', 'Internet Archive', 'AudiobookBay', 'AudiobooksBee']);
+// Registry sources with a resolve() join it; they can be registered after this file loads (tests do).
+const syncResolvable = () => { for (const s of registered()) if (s.resolve) RESOLVABLE.add(s.name); };
+syncResolvable();
 let idSeq = 0;
 export const registerResult = (r, mode) => {
     // Links from a library's page or API become the page's links and the server's downloads: web addresses only.
@@ -1886,6 +1893,7 @@ export async function resolveOne(id) {
                     if (raw.detailUrl) { await resolveAudiobooksBeeLinks([raw], 1); if (raw.downloadUrl) { r.downloadUrl = raw.downloadUrl; if (raw.format) r.format = raw.format; } }
                     break;
                 }
+                default: await resolveWith(sourceNamed(r.source), r, creds);
             }
             resolving.delete(id);
         })().catch(() => resolving.delete(id)));
@@ -1924,6 +1932,10 @@ async function runFullSearch(query, mode, resolveTopN, env, onProgress, opts) {
     add('audiobookbay', audio, q => searchAudiobookBay(q));
     add('librivox', audio, q => searchLibriVox(q, mode));
     add('audiobooksbee', audio, q => searchAudiobooksBee(q));
+    // Registry sources (src/sources/), each with its own keys and deadline.
+    const extra = registered();
+    syncResolvable();
+    for (const s of extra) add(s.id, s.kinds.includes(mode), q => runSource(s, q, mode, opts, creds));
 
     // Streaming callers (the page) get results as each source finishes and ask for direct links
     // afterwards through /resolve. Plain callers (the JSON API) wait for direct links before the reply.
@@ -1938,10 +1950,13 @@ async function runFullSearch(query, mode, resolveTopN, env, onProgress, opts) {
         libgen: rs => resolveLibgenLinks(rs, resolveTopN), royallib: rs => resolveRoyalLibLinks(rs, resolveTopN),
         archive: rs => resolveArchiveLinks(rs, mode, resolveTopN), audiobookbay: rs => resolveAbbMagnets(rs), audiobooksbee: rs => resolveAudiobooksBeeLinks(rs),
     };
+    for (const s of extra) if (s.resolve) RESOLVERS[s.id] = rs => Promise.all(rs.filter(r => !r.directUrl).slice(0, resolveTopN || 8).map(r => resolveWith(s, r, creds).catch(() => {})));
     const resolveJobs = [];
     const resolveSoon = (name, v) => { if (!streaming && v.length && RESOLVERS[name]) resolveJobs.push(RESOLVERS[name](v).catch(() => {})); };
 
-    if (onProgress) onProgress({ sources: jobs.map(j => j.name) });
+    // labels: display names for the registry's ids, which the page has no list of.
+    const labels = sourceLabels();
+    if (onProgress) onProgress({ sources: jobs.map(j => j.name), labels });
     const settled = await Promise.allSettled(jobs.map(j => {
         let reported = false;
         const report = (v, count, status) => {
@@ -1952,7 +1967,7 @@ async function runFullSearch(query, mode, resolveTopN, env, onProgress, opts) {
             got[j.name] = norm(j.name, v);
             onProgress({ done: j.name, count, status, results: snapshot() });
         };
-        j.run.then(v => report(v, v.length, v.blocked ? 'blocked' : v.unavailable ? 'unavailable' : 'ok'), () => report([], 0, 'error'));
+        j.run.then(v => report(v, v.length, v.blocked ? 'blocked' : v.needsKey ? 'needsKey' : v.unavailable ? 'unavailable' : 'ok'), () => report([], 0, 'error'));
         return withDeadline(j.run, SEARCH_DEADLINE_MS, []).then(v => { report([], 0, 'timeout'); resolveSoon(j.name, v); return v; });
     }));
     const byName = {};
@@ -1977,18 +1992,19 @@ async function runFullSearch(query, mode, resolveTopN, env, onProgress, opts) {
         openstax: count('openstax'), libretexts: count('libretexts'), memoryoftheworld: count('memoryoftheworld'),
         royallib: count('royallib'), audiobookbay: count('audiobookbay'), librivox: count('librivox'),
         audiobooksbee: count('audiobooksbee'), zlibrary: count('zlibrary'), mobilism: count('mobilism'),
+        ...Object.fromEntries(extra.map(s => [s.id, count(s.id)])),
     });
 
     if (streaming) {
         finished = true;
         jobs.forEach(j => { if (!got[j.name]) got[j.name] = norm(j.name, byName[j.name] || []); });
-        return { results: snapshot(), meta: meta() };
+        return { results: snapshot(), meta: meta(), labels };
     }
 
     // The lookups started by resolveSoon get RESOLVE_DEADLINE_MS more once every search is in, as before.
     await withDeadline(Promise.allSettled(resolveJobs), RESOLVE_DEADLINE_MS, null);
     jobs.forEach(j => { got[j.name] = norm(j.name, byName[j.name] || []); });
-    return { results: snapshot(), meta: meta() };
+    return { results: snapshot(), meta: meta(), labels };
 }
 
 // ── Search cache ────────────────────────────────────────────────────────────
@@ -2006,8 +2022,8 @@ const searchCacheKey = (mode, query, opts) =>
 // with the streamed search; links=direct and the libraries count are applied on the way out.
 async function plainSearch(url, mode, query, opts, env, ctx) {
     const res = await withEdgeCache(searchCacheKey(mode, query, opts), ctx, SEARCH_EDGE_TTL_S, async () => {
-        const { results, meta } = await runFullSearch(query, mode, undefined, env, undefined, opts);
-        return [ok({ source: 'all', results, meta }), results.length > 0 && degradedTtl(meta)];
+        const { results, meta, labels } = await runFullSearch(query, mode, undefined, env, undefined, opts);
+        return [ok({ source: 'all', results, meta, labels }), results.length > 0 && degradedTtl(meta)];
     });
     const out = await res.json();
     keepResults(out.results, mode);
@@ -2106,6 +2122,10 @@ export default {
             if (path === '/search/zlibrary') return okR(env, 'zlibrary', await searchZlibrary(query, mode));
             if (path === '/search/mobilism') return okR(env, 'mobilism', await searchMobilism(query, mode));
 
+            // A registry source on its own (ids are lowercase letters, like the routes above).
+            const ext = path.startsWith('/search/') && findSource(path.slice(8));
+            if (ext) return okR(env, ext.id, ext.kinds.includes(mode) ? await runSource(ext, query, mode, opts, creds) : []);
+
             if (path === '/search/all') {
                 // stream=1 sends one JSON object per line: progress events, then a final {final: {...}} line
                 // with the full result. The page uses it to show results as each source finishes.
@@ -2120,9 +2140,11 @@ export default {
                     const send = o => writer.write(enc.encode(JSON.stringify(o) + '\n')).catch(() => {});
                     ctx.waitUntil((async () => {
                         try {
-                            const { results, meta } = await runFullSearch(query, mode, undefined, env, send, opts);
-                            await send({ final: { source: 'all', results, meta } });
-                            if (results.length > 0) edgePut(key, ctx, degradedTtl(meta), ok({ source: 'all', results, meta }));
+                            // labels go in the final object and the cached copy, so a repeat search answered from
+                            // memory (plain JSON, no first progress line) still names the registry's sources.
+                            const { results, meta, labels } = await runFullSearch(query, mode, undefined, env, send, opts);
+                            await send({ final: { source: 'all', results, meta, labels } });
+                            if (results.length > 0) edgePut(key, ctx, degradedTtl(meta), ok({ source: 'all', results, meta, labels }));
                         } catch (e) {
                             await send({ error: String(e && e.message || e) });
                         } finally { writer.close().catch(() => {}); }

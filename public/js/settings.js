@@ -19,7 +19,12 @@ const SRC_INFO = {
     openstax: ['Free textbooks', '#B7A4FF'], libretexts: ['Free textbooks and course pages', '#A8F0FF'], memoryoftheworld: ['eBooks', '#FF9FE8'], royallib: ['eBooks', '#FFC070'],
     audiobookbay: ['Audiobooks · magnet links', '#2EE6F6'], librivox: ['Audiobooks · volunteer recordings', '#FFB4A2'], audiobooksbee: ['Audiobooks · download pages', '#8FD0FF'],
 };
-const STATE_TEXT = { ok: ['Answering', '#5EEAB4'], slow: ['Slow on the last search', '#FFD54A'], error: ['Failed on the last search', '#FF8A65'], needsHuman: ['Needs a human', '#FFD54A'], blocked: ['Refuses this network: it sends a placeholder page', '#FF8A65'], off: ['Switched off', '#C9C5F2'], guest: ['Working as a guest', '#5EEAB4'] };
+// Sources from the server's registry (src/sources/) bring their own line (info) and a group, which picks the colour.
+const GROUPS = { swedish: ['Swedish', '#8FD0FF'], academic: ['Academic', '#B7A4FF'] };
+const srcInfo = l => SRC_INFO[l.id] || [l.info || '', (GROUPS[l.group] || [])[1] || '#FBF8FF'];
+// needsKey: the source wants an API key the admin has not entered (or its free budget ran out). Not a human check,
+// so it does not count toward "needs you".
+const STATE_TEXT = { ok: ['Answering', '#5EEAB4'], slow: ['Slow on the last search', '#FFD54A'], error: ['Failed on the last search', '#FF8A65'], needsHuman: ['Needs a human', '#FFD54A'], needsKey: ['Needs a key', '#FFD54A'], blocked: ['Refuses this network: it sends a placeholder page', '#FF8A65'], off: ['Switched off', '#C9C5F2'], guest: ['Working as a guest', '#5EEAB4'] };
 const TOKEN_COLOURS = ['#8FD0FF', '#FFB4A2', '#B7A4FF', '#FFD54A', '#FF9FE8', '#5EEAB4', '#A8F0FF'];
 const PILL_COLOURS = ['#FFB4A2', '#8FD0FF', '#B7A4FF', '#5EEAB4', '#FFD54A', '#FF9FE8', '#FFC070', '#A8F0FF'];
 
@@ -106,6 +111,15 @@ const seg = (key, opts, value, label) => `<div class="seg" role="radiogroup" ari
 const head = (id, title, lede) => { const h = adminPage ? 'h3' : 'h2'; return `<section class="sset" id="${id}"><${h} class="h-sub">${title}</${h}>${lede || ''}`; };
 
 // ── Libraries ────────────────────────────────────────────────────────────────
+// A registry source's own keys (for example OpenAlex's free API key). Saved keys are never sent back to the
+// page, only whether each is set; the server sends them only to that source's own site.
+function keysForm(l) {
+    if (!l.secrets || !l.secrets.length) return '';
+    const set = l.keysSet || {}, any = l.secrets.some(f => set[f.name]);
+    return `<form data-form="srckeys" data-id="${esc(l.id)}" autocomplete="off" style="display:flex;flex-direction:column;gap:8px">
+        ${l.secrets.map(f => `<label class="field" style="font-size:14px">${esc(f.label || f.name)}<input class="input${f.type === 'email' ? ' priv' : ''}" type="${f.type === 'email' ? 'email' : 'password'}" name="${esc(f.name)}" placeholder="${set[f.name] ? 'Saved. Type to replace it.' : ''}" autocomplete="off" style="height:42px"></label>`).join('')}
+        <div class="btnrow" style="gap:8px"><button type="submit" class="btn outline xs">Save</button>${any ? `<button type="button" class="btn outline xs" data-act="forget-keys" data-id="${esc(l.id)}">Forget</button>` : ''}</div></form>`;
+}
 function libraries() {
     const st = (libs && libs.list) || [];
     const by = Object.fromEntries(st.map(l => [l.id, l]));
@@ -167,10 +181,13 @@ function libraries() {
         <section aria-label="Working libraries" class="sset" style="gap:16px">
             <div class="items-h"><h3 class="h-sub" style="font-size:26px">Awake and answering <span class="count">${answering.filter(l => !off.has(l.id)).length}</span></h3><span class="desc" style="font-size:14px">Switch off any you never use and searches get quicker.</span></div>
             <div class="libgrid">${answering.map(l => {
-                const [info, colour] = SRC_INFO[l.id] || ['', '#FBF8FF'];
+                const [info, colour] = srcInfo(l);
                 const [stText, stCol] = STATE_TEXT[l.state] || STATE_TEXT.ok;
+                const group = GROUPS[l.group];
                 return `<div class="lib" style="border-top-color:${colour}"><div class="lh"><b>${esc(l.name)}</b>${sw(!off.has(l.id), l.name, `data-src="${l.id}"`)}</div>
-                    <span class="desc" style="font-size:14px">${esc(info)}</span><span class="lst" style="color:${stCol}">${stText}${l.ms != null && l.state !== 'off' ? ' · ' + (l.ms < 1000 ? l.ms + ' ms' : (l.ms / 1000).toFixed(1) + ' s') : ''}</span></div>`;
+                    ${group ? `<span class="chip" style="align-self:flex-start;font-size:12px;padding:3px 10px">${group[0]}</span>` : ''}
+                    <span class="desc" style="font-size:14px">${esc(info)}</span><span class="lst" style="color:${stCol}">${stText}${l.ms != null && l.state !== 'off' ? ' · ' + (l.ms < 1000 ? l.ms + ' ms' : (l.ms / 1000).toFixed(1) + ' s') : ''}</span>
+                    ${l.note ? `<span class="desc" style="font-size:14px">${esc(l.note)}</span>` : ''}${keysForm(l)}</div>`;
             }).join('')}</div></section>
         <section aria-label="Link-only sites" class="sset" id="links" style="gap:16px">
             <div class="items-h"><h3 class="h-sub" style="font-size:26px">Just links <span class="count">${links}</span></h3><span class="desc" style="font-size:14px">Sites we can only point you to. Your browser visits them, RaveBSD never does.</span></div>
@@ -571,6 +588,7 @@ async function click(e) {
             const src = t.dataset.act.slice(7);
             await api('/api/creds', { body: { [src === 'zlib' ? 'zlib' : 'mobilism']: null } }); toast('Login removed'); return reloadLibs();
         }
+        case 'forget-keys': await api('/api/creds', { body: { [t.dataset.id]: null } }); toast('Keys removed'); return reloadLibs();
         case 'libs': ui.libsOpen = !ui.libsOpen; return drawSection('libraries');
         case 'slum-check': t.disabled = true; await api('/api/slum', { method: 'POST' }).catch(() => {}); await refreshStatus(); return drawSection('libraries');
         case 'linkskind': ui.linksKind = t.dataset.v; return drawSection('libraries');
@@ -652,6 +670,13 @@ async function saveQbit(f, quiet) {
                 try { libs = await api('/api/creds', { body: { annas: { key: d.key } } }); toast('Key saved. Downloads can use it now.'); }
                 catch (err) { toast(err.message); }
                 drawSection('libraries');
+                return;
+            }
+            case 'srckeys': {
+                const btn = $('button[type=submit]', f); btn.disabled = true;
+                try { libs = await api('/api/creds', { body: { [f.dataset.id]: d } }); toast('Saved. It is used from the next search.'); }
+                catch (err) { toast(err.message); }
+                drawSection('libraries'); refreshStatus();
                 return;
             }
             case 'addlink': {
