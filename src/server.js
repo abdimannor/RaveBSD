@@ -85,7 +85,7 @@ const LIBRARIES = [
     { id: 'librivox', name: 'LibriVox', kinds: ['audiobooks'] },
     { id: 'audiobooksbee', name: 'AudiobooksBee', kinds: ['audiobooks'] },
     // Sources from the registry (src/sources/). secrets lists the key fields Settings offers, never their values.
-    ...registered().map(({ id, name, kinds, group, info, secrets }) => ({ id, name, kinds, group: group || '', info: info || '', secrets: secrets.map(({ name: n, label }) => ({ name: n, label })) })),
+    ...registered().map(({ id, name, kinds, group, info, secrets }) => ({ id, name, kinds, group: group || '', info: info || '', secrets: secrets.map(({ name: n, label, type }) => ({ name: n, label, type: type === 'email' ? 'email' : 'password' })) })),
 ];
 
 async function libraryStatus() {

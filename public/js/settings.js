@@ -117,7 +117,7 @@ function keysForm(l) {
     if (!l.secrets || !l.secrets.length) return '';
     const set = l.keysSet || {}, any = l.secrets.some(f => set[f.name]);
     return `<form data-form="srckeys" data-id="${esc(l.id)}" autocomplete="off" style="display:flex;flex-direction:column;gap:8px">
-        ${l.secrets.map(f => `<label class="field" style="font-size:14px">${esc(f.label || f.name)}<input class="input" type="password" name="${esc(f.name)}" placeholder="${set[f.name] ? 'Saved. Type to replace it.' : ''}" autocomplete="off" style="height:42px"></label>`).join('')}
+        ${l.secrets.map(f => `<label class="field" style="font-size:14px">${esc(f.label || f.name)}<input class="input${f.type === 'email' ? ' priv' : ''}" type="${f.type === 'email' ? 'email' : 'password'}" name="${esc(f.name)}" placeholder="${set[f.name] ? 'Saved. Type to replace it.' : ''}" autocomplete="off" style="height:42px"></label>`).join('')}
         <div class="btnrow" style="gap:8px"><button type="submit" class="btn outline xs">Save</button>${any ? `<button type="button" class="btn outline xs" data-act="forget-keys" data-id="${esc(l.id)}">Forget</button>` : ''}</div></form>`;
 }
 function libraries() {

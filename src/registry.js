@@ -9,7 +9,8 @@
 //     kinds:   ['ebooks'],               which searches it answers ('ebooks', 'audiobooks')
 //     group?:  'swedish' | 'academic',   shown with its card in Settings
 //     info?:   'Swedish theses · ...',   one line for its card in Settings
-//     secrets?: [{ name: 'key', label: 'API key' }],   per-source keys the admin enters (sent only to this source)
+//     secrets?: [{ name: 'key', label: 'API key', type? }],   per-source keys the admin enters (sent only to this source);
+//                                         type 'email' shows a plain email field instead of a password field
 //     keysFrom?: 'openalex',              use another source's keys (both talk to the same API)
 //     search(query, mode, opts),         resolves to an array of results (see below)
 //     resolve?(result, opts),            fills in result.directUrl later, for /resolve

@@ -83,7 +83,8 @@ async function search(query, opts, socarxiv) {
     return parseOpenAlex(await res.json(), { socarxiv });
 }
 
-const secrets = [{ name: 'key', label: 'API key (free, optional)' }, { name: 'mailto', label: 'Contact email (optional)' }];
+// type: how Settings shows the field (a password field unless it says otherwise).
+const secrets = [{ name: 'key', label: 'API key (free, optional)' }, { name: 'mailto', label: 'Contact email (optional)', type: 'email' }];
 
 export const socarxiv = {
     id: 'socarxiv',
