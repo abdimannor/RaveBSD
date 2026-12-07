@@ -873,7 +873,7 @@ const IA_NOT_BOOK = /_djvu\.txt$|_djvu\.xml$|_(?:ch|h)ocr|_abbyy|_page_numbers|_
 // IA's format names ("Text PDF", "DjVuTXT", "Kindle"...) as a file extension, '' for derivatives that are not the book.
 const iaFormatExt = f => {
     const n = String(f || '').toLowerCase();
-    if (/djvutxt|hocr|chocr|abbyy|ocr|page numbers|scandata/.test(n)) return '';
+    if (/djvutxt|djvu xml|hocr|chocr|abbyy|ocr|page numbers|scandata/.test(n)) return '';
     if (/epub/.test(n)) return 'epub';
     if (/mobi|kindle/.test(n)) return 'mobi';
     if (/azw3/.test(n)) return 'azw3';

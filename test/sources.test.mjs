@@ -324,6 +324,7 @@ console.log('All sources tests passed.');
     // Only OCR text: no book file, and the search does not call it a text book either.
     assert.equal(iaPickEbookFile([{ name: 'x_djvu.txt' }, { name: 'x_chocr.html.gz' }, { name: 'x_hocr.html' }]), null);
     assert.equal(iaEbookFormat(['DjVuTXT', 'OCR Search Text', 'chOCR', 'hOCR']), '');
+    assert.equal(iaEbookFormat(['DjVuTXT', 'Djvu XML', 'Single Page Processed JP2 ZIP']), '', 'the OCR layer is not a DjVu book');
     // PDF and MOBI: both sides pick MOBI (the search used to say mobi while the download took the PDF).
     assert.equal(iaPickEbookFile([{ name: 'b.pdf' }, { name: 'b.mobi' }]).format, 'mobi');
     assert.equal(iaEbookFormat(['Text PDF', 'Kindle']), 'mobi');
