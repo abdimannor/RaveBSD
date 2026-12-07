@@ -245,6 +245,14 @@ console.log('All sources tests passed.');
     // The journal from a series.php link, without the issue and pages that follow it.
     const article = parseLibgenTitleCell('<b><a href="series.php?id=12104">Journal of African Cultural Studies   </a><a href="edition.php?id=37686611"><i> 2006-jun vol. 18 iss. 1</i></a> pp.89—103</b><br><a href="edition.php?id=37686611">War and remembrance <i></i></a><br><a href="edition.php?id=37686611"><i><font color="green">DOI: 10.1080/13696850600750335</font></a></i>');
     assert.deepEqual([article.title, article.series, article.seriesIndex, article.doi], ['War and remembrance', 'Journal of African Cultural Studies', '', '10.1080/13696850600750335']);
+    // A series that only repeats the title is no series (live: "The Hobbit 1" over "The Hobbit").
+    const hobbit = parseLibgenTitleCell('<b>The Hobbit 1</b><br><a href="edition.php?id=1">The Hobbit <i></i></a>');
+    assert.deepEqual([hobbit.title, hobbit.series, hobbit.seriesIndex], ['The Hobbit', '', '']);
+    // A series with "Edition" in its name stays a series; an edition statement ending in "edition" does not.
+    const conrad = parseLibgenTitleCell('<b>The Cambridge Edition of the Works of Joseph Conrad</b><br><a href="edition.php?id=2">Lord Jim <i></i></a>');
+    assert.deepEqual([conrad.series, conrad.edition], ['The Cambridge Edition of the Works of Joseph Conrad', '']);
+    const smaug = parseLibgenTitleCell('<b>First U.S. edition</b><br><a href="edition.php?id=3">The Desolation of Smaug <i></i></a>');
+    assert.deepEqual([smaug.series, smaug.edition], ['', 'First U.S. edition']);
     console.log('LibGen rows and title cells: ok');
 }
 

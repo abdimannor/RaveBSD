@@ -256,7 +256,9 @@ export function parseFilesizeBytes(numStr, unitStr) {
 // "New accents (Routledge (Firm)) · Orality and Literacy". Articles put the journal in the bold line (a
 // series.php link, then the issue) and read "Book || Chapter": the chapter is the title, the book the series.
 // title="..." attributes are stripped first because they can contain a literal "<br>".
-const EDITION_LINE = /\b(?:\d+(?:st|nd|rd|th)|anniversary|revised|new|enlarged)\b[^;]*\bed(?:ition|\.|\b)|\bedition\b/i;
+// "Edition" alone only at the end ("First U.S. edition", "Kindle Edition"): "The Cambridge Edition of the Works
+// of Joseph Conrad" is a series.
+const EDITION_LINE = /\b(?:\d+(?:st|nd|rd|th)|anniversary|revised|new|enlarged)\b[^;]*\bed(?:ition|\.|\b)|\bedition\.?$/i;
 export function parseLibgenTitleCell(titleCell) {
     const cell = String(titleCell || '').replace(/\stitle="[^"]*"/gi, '');
     // The green lines are ISBNs or, for articles, a DOI.
@@ -278,6 +280,8 @@ export function parseLibgenTitleCell(titleCell) {
             title = parts.slice(1).join(' ') || parts[0];
             if (parts[1]) { series = parts[0]; seriesIndex = ''; }
         }
+        // Many entries repeat the title as the series ("The Hobbit 1" over "The Hobbit"): that is no series.
+        if (series && fold(series) === fold(title)) { series = ''; seriesIndex = ''; }
         return { title, series, seriesIndex, edition, isbn, doi };
     }
 
