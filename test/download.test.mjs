@@ -192,6 +192,16 @@ assert.ok(fs.existsSync(path.join(audioDir, 'Frank Herbert', 'Children', 'notes.
 assert.deepEqual(ls(path.join(audioDir, 'Frank Herbert', 'Children (2)')), ['01 - Children.mp3', '02 - Children.mp3']);
 console.log('audiobook templates without {track}, and Replace it: ok');
 
+// One-file audiobooks under that template are named by it, not after the author's folder: two books by one
+// author both stay ("Replace it" overwrote the first with the second when both were "Frank Herbert.m4b").
+const oneFile = c => { const f = path.join(fs.mkdtempSync(path.join(root, 'one-')), 'x.m4b'); fs.writeFileSync(f, c.repeat(300)); return f; };
+await jobs.fileIt(abJob('Chapterhouse', { format: 'm4b' }), [oneFile('C')]);
+await jobs.fileIt(abJob('God Emperor', { format: 'm4b' }), [oneFile('G')]);
+assert.ok(fs.existsSync(path.join(audioDir, 'Frank Herbert', 'Chapterhouse.m4b')));
+assert.ok(fs.existsSync(path.join(audioDir, 'Frank Herbert', 'God Emperor.m4b')));
+assert.ok(!fs.existsSync(path.join(audioDir, 'Frank Herbert.m4b')));
+console.log('one-file audiobooks under a template without {track}: ok');
+
 // "Tidy names" off is honoured for audiobook tracks and folders.
 settings.shelves.audioTemplate = '{author}/{title}/{track} - {title}.{ext}';
 settings.shelves.tidy = false;
@@ -200,6 +210,11 @@ assert.deepEqual(ls(path.join(audioDir, 'Frank Herbert', 'Messiah [libgen]')), [
 settings.shelves.tidy = true;
 await jobs.fileIt(abJob('Heretics [libgen]'), tracks(2));
 assert.deepEqual(ls(path.join(audioDir, 'Frank Herbert', 'Heretics')), ['01 - Heretics.mp3', '02 - Heretics.mp3']);
+// And for an audiobook in one file.
+settings.shelves.tidy = false;
+await jobs.fileIt(abJob('Hunters [libgen]', { format: 'm4b' }), [oneFile('H')]);
+assert.ok(fs.existsSync(path.join(audioDir, 'Frank Herbert', 'Hunters [libgen].m4b')), 'one file, tidy off: ' + ls(path.join(audioDir, 'Frank Herbert')));
+settings.shelves.tidy = true;
 console.log('tidy names for audiobooks: ok');
 
 // A torrent's book is the biggest file of a book format, not the biggest file.

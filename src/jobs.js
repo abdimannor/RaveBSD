@@ -621,9 +621,14 @@ export async function fileIt(j, files, { copy = false, srcRoot = '' } = {}) {
         j.format = ext.toLowerCase();
         let rel;
         if (!rename) rel = safeSegment(settings.shelves.tidy ? tidyName(j.originalName || path.basename(pick)) : (j.originalName || path.basename(pick))) || j.id + '.' + j.format;
-        // ponytail: singleFileAudiobook (rename.js) does not take the tidy option yet, so it always tidies.
-        else rel = j.kind === 'audiobook' ? singleFileAudiobook(templateFor(j.kind), { ...book, ext: j.format }, tidy)
-            : applyTemplate(templateFor(j.kind), { ...book, ext: j.format }, { tidy: settings.shelves.tidy });
+        // An audiobook in one file is named like the folder its tracks would get (trackTemplates): for a template
+        // with {track}, the folder above the tracks; for one without, the template itself. singleFileAudiobook
+        // took the folder above in both cases, so '{author}/{title}.{ext}' named every book by an author
+        // "Frank Herbert.m4b", and "Replace it" overwrote them. This way "Tidy names" holds for it too.
+        else if (j.kind === 'audiobook') {
+            const named = applyTemplate(trackTemplates(templateFor(j.kind)).folderT, book, tidy);
+            rel = named ? named + '.' + j.format : singleFileAudiobook(templateFor(j.kind), { ...book, ext: j.format });
+        } else rel = applyTemplate(templateFor(j.kind), { ...book, ext: j.format }, tidy);
         let target = inside(dir, rel);
         if (taken(target)) {
             if (dup === 'skip') return finish(j, null, 'Already on your shelf, so it was skipped', target);
