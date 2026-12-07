@@ -148,6 +148,18 @@ Notes:
 - On a public instance there are no API keys, and folders, logins and addresses stay hidden from visitors.
 - `PUBLIC_INSTANCE=1` in `.env` fixes the instance to public.
 
+## Reading apps (OPDS)
+
+The shelf is also an OPDS 1.2 catalog at `http://<your server>:8080/opds`. Add that address as a catalog in a reading app (KOReader on Kobo, Kindle and PocketBook e-readers, Thorium on the Mac, Readest and others) to browse, search and download your books over the network, with no saving to a device in between.
+
+- It lists Recently added, eBooks, Audiobooks (when there are any) and By author, and it can be searched by title, author, series or narrator. Covers show when a JPEG or PNG cover file sits next to the book on the shelf.
+- With a password on, the app signs in with your RaveBSD username and password (the app asks when you add the catalog). Admins and, in Friends and family, every account can sign in. In Public mode only admins can, since visitors have no account.
+- Just me without a password needs no sign-in, and answers to the same addresses as the page (see below).
+- The password only opens the catalog and the books' files, never the rest of RaveBSD. Without HTTPS it crosses your network readable, so outside your home use it through Tailscale or HTTPS.
+- A reading app (or a browser you typed the password into at `/opds`) keeps the password, so neither "Sign out" nor "Sign out everywhere" shuts it out of the catalog. For a lost e-reader, change that account's password.
+- If saving to devices is switched off in the admin panel, the catalog can be browsed but not downloaded from.
+- Apps that cannot open a format (an audiobook in KOReader, for example) list the book without a download button.
+
 ## Access it from outside your home
 
 The safest way to reach your instance from other places is still [Tailscale](https://tailscale.com) (private to your own devices) or a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) with Cloudflare Access in front (your own domain, with a login). Point either one at the port RaveBSD runs on.

@@ -21,15 +21,17 @@ Everything that runs on the RaveBSD server. Plain Node 24 ES modules, no framewo
 | `slum.js` | Reads open-slum.org's `status.json` (the Shadow Library Uptime Monitor) every 30 minutes and orders mirrors by status; its HTML page is the fallback. Sites are keyed by SLUM's ids, which are RaveBSD's (`libgen`, `annas`, `zlibrary`); Anna's file servers are kept apart in `downloadHosts`. Local health still has the last word. |
 | `qbit.js` | qBittorrent Web API v2 client: log in, add a magnet in RaveBSD's category, read progress, remove, map paths between containers. |
 | `vpn.js` | Gluetun control server: is the tunnel up, exit IP and place, switch exit. `vpnBlocks()` pauses searching and downloading when the tunnel drops (if the owner asked for that). |
+| `opds.js` | The OPDS 1.2 catalog of the shelf at `/opds` for reading apps (KOReader, Thorium, Readest): navigation and acquisition feeds, paging, by author, OpenSearch, covers read from the shelf folder (JPEG/PNG only), and HTTP Basic sign-in against the existing accounts (`basicSignIn`). The header comment lists the routes. Feeds are built from `jobs.listShelf(me)`; books download from `/files/<id>`. |
 | `zip.js` | Store-only zip writer (an audiobook folder is saved to a device as one file) and a bounded, traversal-safe `extractZip` (audiobooks that arrive zipped). No ZIP64, so nothing over 4 GB. |
 
 ## How a request flows
 
-1. `server.js` answers `/health`, then refuses cross-site writes (`crossSite`), then asks `auth.who(req)`.
+1. `server.js` answers `/health`, then refuses cross-site writes (`crossSite`), then asks `auth.who(req)`. On `/opds/*` and `/files/*` only, a request nobody is signed in for that carries `Authorization: Basic` is checked against the accounts (`opds.basicSignIn`, same try limit as the sign-in box) and becomes that account; reading apps cannot keep a cookie. Nowhere else is Basic read.
 2. With nobody signing in (private mode, no password), only trusted host names are answered (`hostTrusted`, `ALLOWED_HOSTS`), which stops DNS rebinding.
 3. `/api/session`, `/api/login`, `/api/logout` and `/api/setup` are always open. Page files are static. Before setup is done, only what the setup page calls answers (`SETUP_OPEN`), so an upgraded 1.x install's logins stay out of reach.
 4. Non-admins may only reach the routes in `OPEN` (server.js). Everything else is admin only. `/api/v1/*` needs an `X-API-Key` whenever keys are in use, unless the caller has a signed-in session; it answers CORS preflights (`API_CORS`).
-5. `/search/*`, `/resolve`, `/dl/*`, `/torrent` and `/api/v1/search` go to `sources.js`. Search answers can come from the 10-minute cache, so every JSON answer is rewritten on the way out (`jobs.liveMarks`): "On the shelf", the job and the file name are always current, and a visitor only sees their own books marked.
+5. `/opds` is not a page file (`isStaticPage` skips it), so it passes the same host check and `OPEN` list as the app API. A visitor or someone not signed in gets a 401 with a Basic challenge there, which is what makes reading apps ask for the password.
+6. `/search/*`, `/resolve`, `/dl/*`, `/torrent` and `/api/v1/search` go to `sources.js`. Search answers can come from the 10-minute cache, so every JSON answer is rewritten on the way out (`jobs.liveMarks`): "On the shelf", the job and the file name are always current, and a visitor only sees their own books marked.
 
 ## Source states
 

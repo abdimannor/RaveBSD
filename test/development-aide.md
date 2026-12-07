@@ -17,6 +17,7 @@ Plain Node scripts using `node:assert`. No test framework, no network (the acces
 | `annas.test.mjs` | Anna's member API (`src/annas.js`) against a stand-in fetch: links and counts, each refusal (key, not a member, no downloads left, no fast copy), mirror failover, the key only going to Anna's own domains with no redirect followed, and `redact()`. |
 | `download.test.mjs` | Direct downloads in `src/jobs.js` with fetch and DNS replaced: LibGen failover on an expired key and a network error, its placeholder page, the md5 fallback, Anna's key going first while LibGen fails and never for visitors, cancelling, leftover temp files, and filing (audiobook templates without `{track}`, for tracks and one-file books, "Replace it", tidy names, torrent file pick), and visitors not offered md5-only downloads that need the key. |
 | `access.test.mjs` | The three access modes end to end: who may reach which route, sign-in, visitors' own shelves, shared copies, quotas and expiry. |
+| `opds.test.mjs` | The OPDS catalog (`src/opds.js`) on throwaway servers with a fake shelf: every feed is well-formed XML (a small checker in the file, tested on bad samples too), MIME types per format, escaping, covers, paging, authors, search, ETags, HEAD, and Basic sign-in per mode (and that it opens nothing outside `/opds` and `/files`, and that a remembered sign-in ends with a new password, a removed account or a mode change). |
 
 ## How the tests are written
 

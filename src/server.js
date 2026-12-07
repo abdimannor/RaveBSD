@@ -8,8 +8,9 @@
 //   /events                     server-sent events: jobs, shelf changes, notices
 //   /search/*, /resolve, /torrent, /dl/*, /api/v1/search   search (sources.js)
 //   /browser/*                  the Verify view for Anna's Archive
+//   /opds, /opds/*              OPDS catalog of the shelf for reading apps (opds.js)
 // With a password on, everything except /health, the session routes and the page files needs a session
-// cookie; /api/v1/search takes an X-API-Key instead.
+// cookie; /api/v1/search takes an X-API-Key instead, and /opds and /files also take an account's HTTP Basic sign-in.
 // Environment: PORT (8080), DATA_DIR (./data), BOOKS_DIR, AUDIOBOOKS_DIR, API_KEY, USER_AGENT_MODE, ZLIB_*, MOBILISM_*.
 import http from 'node:http';
 import zlib from 'node:zlib';
@@ -32,6 +33,7 @@ import { refreshSlum, slumSummary } from './slum.js';
 import { fetchPublic, readCapped } from './netguard.js';
 import { annasQuota } from './annas.js';
 import { registered, sourceNote } from './registry.js';
+import * as opds from './opds.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const RENAME_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'rename.js');
@@ -143,14 +145,15 @@ async function status(me) {
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8' };
 const SECURITY = { 'X-Robots-Tag': 'noindex, nofollow', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };
 const SEARCH = /^\/(search|resolve|dl|torrent)(\/|$)|^\/api\/v1\//;
-const isStaticPage = (p, req) => req.method === 'GET' && !SEARCH.test(p) && !p.startsWith('/api/') && !p.startsWith('/files/') && !p.startsWith('/browser/') && p !== '/events' && p !== '/cover';
+const isStaticPage = (p, req) => req.method === 'GET' && !SEARCH.test(p) && !p.startsWith('/api/') && !p.startsWith('/files/') && !p.startsWith('/browser/') && p !== '/events' && p !== '/cover' && !opds.OPDS_PATH.test(p);
 // What visitors and family users may reach. Everything else (settings changes, logins to libraries, folders,
 // qBittorrent, VPN, backups, the server's browser, Z-Library's own download route) is for admins.
 const OPEN = [
     [/^\/api\/(settings|status)$/, 'GET'], [/^\/api\/downloads$/, 'POST'], [/^\/api\/jobs\/[a-f0-9]+$/, 'DELETE'],
     [/^\/api\/jobs\/[a-f0-9]+\/retry$/, 'POST'], [/^\/api\/shelf$/, 'GET'], [/^\/api\/shelf\/delete$/, 'POST'],
     [/^\/api\/shelf\/[a-f0-9]+\/forget$/, 'POST'], [/^\/api\/me\/password$/, 'POST'], [/^\/api\/logout$/, 'POST'],
-    [/^\/events$/, 'GET'], [/^\/files\/[a-f0-9]+$/, 'GET'], [/^\/cover$/, 'GET'],
+    [/^\/events$/, 'GET'], [/^\/files\/[a-f0-9]+$/, 'GET'], [/^\/files\/[a-f0-9]+$/, 'HEAD'], [/^\/cover$/, 'GET'],
+    [opds.OPDS_PATH, 'GET'], [opds.OPDS_PATH, 'HEAD'],
     [/^\/search\/[a-z]+$/, 'GET'], [/^\/resolve$/, 'GET'], [/^\/torrent$/, 'GET'],
 ];
 // Before setup whoever is here is the admin, so only what the setup page calls answers. An upgraded 1.x
@@ -534,23 +537,30 @@ function sendShelfFile(req, res, id, url, me) {
     const name = f.isDir ? base + '.zip' : base;
     const disp = `attachment; filename="${name.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`;
     const done = () => { if (!res.destroyed || res.writableFinished) jobs.markSaved(item, me); };
+    // HEAD: reading apps ask for the file name first (KOReader's "use server filenames"); not a save.
+    const head = req.method === 'HEAD';
     if (f.isDir) {
         res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': zipSize(f.path, base), 'Content-Disposition': disp, ...SECURITY });
+        if (head) { res.end(); return; }
         zipFolder(f.path, res, base).then(() => { res.end(); done(); }, () => res.destroy());
         return;
     }
     const size = fs.statSync(f.path).size;
+    // The book's own type, so reading apps (Thorium) know what they were handed.
+    const type = opds.mimeOf(path.extname(f.path)) || 'application/octet-stream';
     // Ranges let a phone resume a big download instead of starting over.
     const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
     if (m && (m[1] || m[2])) {
         let start = m[1] ? +m[1] : Math.max(0, size - +m[2]), end = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
         if (start >= size || start > end) { res.writeHead(416, { 'Content-Range': `bytes */${size}`, ...SECURITY }).end(); return; }
-        res.writeHead(206, { 'Content-Type': 'application/octet-stream', 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes', 'Content-Disposition': disp, ...SECURITY });
+        res.writeHead(206, { 'Content-Type': type, 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes', 'Content-Disposition': disp, ...SECURITY });
+        if (head) { res.end(); return; }
         // pipeline: a file removed or unreadable mid-send ends this answer, not the server.
         pipeline(fs.createReadStream(f.path, { start, end }).on('end', () => { if (end === size - 1) done(); }), res, () => {});
         return;
     }
-    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': size, 'Accept-Ranges': 'bytes', 'Content-Disposition': disp, ...SECURITY });
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': size, 'Accept-Ranges': 'bytes', 'Content-Disposition': disp, ...SECURITY });
+    if (head) { res.end(); return; }
     pipeline(fs.createReadStream(f.path).on('end', done), res, () => {});
 }
 
@@ -574,7 +584,14 @@ const server = http.createServer(async (req, res) => {
         if (p === '/health') { res.writeHead(200).end('ok'); return; }
         if (crossSite(req)) return fail(res, 'Requests from other sites are not allowed', 403);
 
-        const me = auth.who(req);
+        let me = auth.who(req);
+        // Reading apps cannot keep a session cookie: they send the username and password with every request (HTTP
+        // Basic). Taken on the catalog and its files only, never as a way into the rest of the server.
+        if ((me.role === 'none' || me.role === 'visitor') && (opds.OPDS_PATH.test(p) || p.startsWith('/files/')) && /^Basic\s/i.test(req.headers.authorization || '')) {
+            const b = await opds.basicSignIn(req, ipOf(req));
+            if (!b.me) return opds.challenge(res, b.status, b.error);
+            me = b.me;
+        }
         if (me.role === 'visitor') me.ip = ipOf(req);
         if (me.role === 'admin' && !me.user && !hostTrusted(req) && !isStaticPage(p, req))
             return fail(res, `RaveBSD only answers to "${String(req.headers.host).replace(/:\d+$/, '')}" once a password is on. Open it by its IP address or local name, or add the name to ALLOWED_HOSTS.`, 403);
@@ -629,6 +646,9 @@ const server = http.createServer(async (req, res) => {
             if (auth.apiNeedsKey() && !me.user && !auth.apiKeyOk(req)) return send(res, 401, { error: 'Missing or invalid X-API-Key' }, API_CORS);
         }
         if (isStaticPage(p, req)) { serveStatic(p, res, req); return; }
+        // Visitors have no shelf a reading app could show (theirs lives in a browser cookie), so the catalog asks
+        // for an account, as an app understands: a Basic challenge.
+        if (opds.OPDS_PATH.test(p) && (me.role === 'none' || me.role === 'visitor')) return opds.challenge(res, 401, 'Sign in with your RaveBSD username and password');
         if (!p.startsWith('/api/v1/') && me.role === 'none') return fail(res, 'Sign in first', 401);
         if (me.role !== 'admin' && !p.startsWith('/api/v1/') && !OPEN.some(([re, meth]) => re.test(p) && (!meth || meth === req.method))) return fail(res, 'Only an admin can do that', 403);
 
@@ -647,6 +667,7 @@ const server = http.createServer(async (req, res) => {
         }
         if (p.startsWith('/files/')) return sendShelfFile(req, res, p.slice(7), url, me);
         if (p === '/cover') return sendCover(res, url, me);
+        if (opds.OPDS_PATH.test(p)) return opds.handleOpds(req, res, url, me, { listShelf: jobs.listShelf, fileFor: jobs.fileFor, getItem: jobs.getItem, canSee: jobs.canSee, saving: settings.saving.allow });
         if (p.startsWith('/browser/')) return browserRoutes(req, res, url);
         if (p.startsWith('/api/') && !p.startsWith('/api/v1/')) {
             // Changes to accounts, sessions or the mode come through here; open pages catch up at once, even when
