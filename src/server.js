@@ -30,6 +30,7 @@ import { vpn, checkVpn, switchExit, vpnBlocks, onVpnChange } from './vpn.js';
 import { zipFolder, zipSize } from './zip.js';
 import { refreshSlum, slumSummary } from './slum.js';
 import { fetchPublic, readCapped } from './netguard.js';
+import { registered, sourceNote } from './registry.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const RENAME_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'rename.js');
@@ -42,6 +43,8 @@ setProfileDir(DATA);
 
 // ── Wiring settings into the search core ─────────────────────────────────────
 const SECRET_FIELDS = { annas: ['cookie', 'ua', 'mirror'], zlib: ['email', 'password', 'domain'], mobilism: ['username', 'password'] };
+// Registry sources declare their own keys (src/registry.js); they are stored and sent the same way.
+for (const s of registered()) if (s.secrets.length) SECRET_FIELDS[s.id] = s.secrets.map(f => f.name);
 const ENV_CREDS = {
     zlib: { email: process.env.ZLIB_EMAIL, password: process.env.ZLIB_PASSWORD, domain: process.env.ZLIB_DOMAIN },
     mobilism: { username: process.env.MOBILISM_USER, password: process.env.MOBILISM_PASS },
@@ -81,6 +84,8 @@ const LIBRARIES = [
     { id: 'audiobookbay', name: 'AudiobookBay', kinds: ['audiobooks'] },
     { id: 'librivox', name: 'LibriVox', kinds: ['audiobooks'] },
     { id: 'audiobooksbee', name: 'AudiobooksBee', kinds: ['audiobooks'] },
+    // Sources from the registry (src/sources/). secrets lists the key fields Settings offers, never their values.
+    ...registered().map(({ id, name, kinds, group, info, secrets }) => ({ id, name, kinds, group: group || '', info: info || '', secrets: secrets.map(({ name: n, label }) => ({ name: n, label })) })),
 ];
 
 async function libraryStatus() {
@@ -93,11 +98,13 @@ async function libraryStatus() {
     const list = LIBRARIES.map(l => {
         let state = off.has(l.id) ? 'off' : 'ok';
         const h = sourceHealth[l.id];
-        if (state === 'ok' && h) state = h.status === 'ok' ? 'ok' : h.status === 'timeout' ? 'slow' : h.status === 'unavailable' ? 'needsHuman' : 'error';
+        if (state === 'ok' && h) state = h.status === 'ok' ? 'ok' : h.status === 'timeout' ? 'slow' : h.status === 'needsKey' ? 'needsKey' : h.status === 'unavailable' ? 'needsHuman' : 'error';
         if (l.id === 'annas' && state !== 'off' && annas.needsVerify) state = 'needsHuman';
         if (l.id === 'zlibrary' && state !== 'off') state = zlib.needsVerify ? 'needsHuman' : zlib.error && zlibLogin ? 'error' : zlibLogin ? state : 'guest';
         if (l.id === 'mobilism') state = !mobLogin ? 'off' : mob.error ? 'error' : off.has('mobilism') ? 'off' : state;
-        return { ...l, state, ms: h ? h.ms : null };
+        // A registry source with keys says which are saved (not what they are) and what its last search said.
+        const extra = l.secrets ? { keysSet: Object.fromEntries(l.secrets.map(f => [f.name, !!(c[l.id] && c[l.id][f.name])])), note: state === 'needsKey' ? sourceNote(l.id) : '' } : {};
+        return { ...l, ...extra, state, ms: h ? h.ms : null };
     });
     return {
         list,
