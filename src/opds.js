@@ -45,7 +45,7 @@ export const mimeOf = format => MIME[String(format || '').toLowerCase().replace(
 // Text and attribute values for XML. Characters XML 1.0 cannot hold at all (control characters that turn up in
 // scraped titles) are dropped, or one bad title would make the whole feed unreadable.
 export const xml = s => String(s == null ? '' : s)
-    .replace(/[^\t\n\r\x20-퟿-�\u{10000}-\u{10FFFF}]/gu, '')
+    .replace(/[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 const iso = t => new Date(Number(t) > 0 ? Number(t) : Date.now()).toISOString().replace(/\.\d{3}Z$/, 'Z');
 // "Herbert, Frank" and "Frank Herbert" are one author; folded so case and accents do not split them either.
@@ -134,7 +134,9 @@ function entryXml(i, f, saving) {
     const mime = f && f.isDir ? 'application/zip' : mimeOf(i.format) || 'application/octet-stream';
     const size = f ? (f.isDir ? zipSize(f.path, path.basename(f.path)) : i.size) : 0;
     const cover = coverFile(f);
-    const lang = i.language ? langOf(i.language) : '';
+    // Language and ISBN only when they are well formed: a reading app shows them, and a stray name is worse than none.
+    const lang = /^[a-z]{2,3}$/.test(langOf(i.language)) ? langOf(i.language) : '';
+    const isbn = String(i.isbn || '').replace(/[^0-9Xx]/g, '').toUpperCase();
     const about = [String(i.format || '').toUpperCase(), i.kind === 'audiobook' ? 'audiobook' : '', i.series ? 'Series: ' + i.series : '',
         i.narrator ? 'Narrated by ' + i.narrator : '', i.year ? String(i.year) : ''].filter(Boolean).join(' · ');
     return `<entry>
@@ -142,7 +144,7 @@ function entryXml(i, f, saving) {
 <id>urn:ravebsd:${xml(i.id)}</id>
 <updated>${iso(i.addedAt)}</updated>
 ${author.map(a => `<author><name>${xml(a)}</name></author>`).join('\n')}
-${lang ? `<dc:language>${xml(lang)}</dc:language>\n` : ''}${i.isbn ? `<dc:identifier>urn:isbn:${xml(String(i.isbn).replace(/[^0-9Xx]/g, ''))}</dc:identifier>\n` : ''}${/^\d{4}$/.test(String(i.year || '')) ? `<dc:issued>${xml(i.year)}</dc:issued>\n` : ''}<content type="text">${xml(about)}</content>
+${lang ? `<dc:language>${xml(lang)}</dc:language>\n` : ''}${/^(\d{9}[\dX]|\d{13})$/.test(isbn) ? `<dc:identifier>urn:isbn:${isbn}</dc:identifier>\n` : ''}${/^\d{4}$/.test(String(i.year || '')) ? `<dc:issued>${xml(i.year)}</dc:issued>\n` : ''}<content type="text">${xml(about)}</content>
 ${cover ? `<link rel="http://opds-spec.org/image" href="/opds/cover/${xml(i.id)}" type="${cover.type}"/>
 <link rel="http://opds-spec.org/image/thumbnail" href="/opds/cover/${xml(i.id)}" type="${cover.type}"/>\n` : ''}${f && saving ? `<link rel="${REL_ACQ}" href="/files/${xml(i.id)}" type="${mime}"${size ? ` length="${Number(size) || 0}"` : ''} title="${xml(String(i.format || '').toUpperCase() || 'Download')}"/>\n` : ''}</entry>`;
 }
@@ -157,8 +159,7 @@ ${subtitle ? `<subtitle>${xml(subtitle)}</subtitle>\n` : ''}<updated>${iso(updat
 <author><name>RaveBSD</name></author>
 <link rel="self" href="${xml(self)}" type="${kind === 'navigation' ? NAV : ACQ}"/>
 <link rel="start" href="/opds" type="${NAV}"/>
-<link rel="up" href="/opds" type="${NAV}"/>
-<link rel="search" href="/opds/search.xml" type="${OSD}"/>
+${self === '/opds' ? '' : `<link rel="up" href="/opds" type="${NAV}"/>\n`}<link rel="search" href="/opds/search.xml" type="${OSD}"/>
 <link rel="search" href="/opds/search?q={searchTerms}" type="${ACQ}"/>
 ${links.join('\n')}${links.length ? '\n' : ''}${total != null ? `<opensearch:totalResults>${total}</opensearch:totalResults>\n` : ''}${entries.join('\n')}${entries.length ? '\n' : ''}</feed>
 `;

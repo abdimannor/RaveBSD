@@ -538,6 +538,7 @@ function sendShelfFile(req, res, id, url, me) {
         let start = m[1] ? +m[1] : Math.max(0, size - +m[2]), end = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
         if (start >= size || start > end) { res.writeHead(416, { 'Content-Range': `bytes */${size}`, ...SECURITY }).end(); return; }
         res.writeHead(206, { 'Content-Type': type, 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes', 'Content-Disposition': disp, ...SECURITY });
+        if (head) { res.end(); return; }
         // pipeline: a file removed or unreadable mid-send ends this answer, not the server.
         pipeline(fs.createReadStream(f.path, { start, end }).on('end', () => { if (end === size - 1) done(); }), res, () => {});
         return;
