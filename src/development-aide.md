@@ -8,6 +8,9 @@ Everything that runs on the RaveBSD server. Plain Node 24 ES modules, no framewo
 | --- | --- |
 | `server.js` | Entry point. `node:http` server: the auth gate, cross-site guard, host check, the app API (`/api/*`), live events (`/events`), saving files to devices (`/files/<id>`), covers (`/cover`), the verify view (`/browser/*`) and the static page from `public/`. Hands search routes to `sources.js`. |
 | `sources.js` | The search core: one scraper per library, link resolvers, mirror health and ordering, ranking, the merged search (`runFullSearch`) and the search routes (its default export, a `fetch(request)` handler). The header comment is a map of the file and a recipe for adding a source. |
+| `registry.js` | The source registry: libraries added as one module each in `sources/` (LIBRIS, Litteraturbanken, DiVA, OpenAlex, SocArXiv). Its header is the contract for a module. `sources.js` takes search jobs, meta counts, resolvers, `/search/<id>` and display labels from it; `server.js` takes `LIBRARIES` entries and key fields. Also `runSource` (deadline, own keys, result shape, keys cut out of errors) and `sourceFetch` (timeout, RaveBSD's own User-Agent). |
+| `sources/` | One file per registry source, registered in `sources/index.js`. See `sources/development-aide.md`. |
+| `lang.js`, `entities.js` | Language codes (`langOf`, `iso3Of`) and HTML entity decoding, shared by `sources.js` and the modules in `sources/`, which may not import `sources.js`. |
 | `config.js` | Settings (`data/settings.json`) and counts (`data/stats.json`), and `readJson`/`writeJson` for every saved file: flushed to disk, the previous copy kept as `.bak`, a damaged file never read as a first run. `DEFAULTS` is the settings schema: `patchSettings()` only accepts keys that exist there, with the same type (and a value from `CHOICES` where there is one). `publicSettings()` is what the page may see, secrets replaced by "is it set" flags. |
 | `auth.js` | Accounts (scrypt), signed session cookies, visitor ids, API keys (stored as sha256), login rate limit, and `who(req)`, which decides `admin`, `user`, `visitor` or `none` for every request. |
 | `jobs.js` | Downloads to the server, renaming, and the shelf (`data/shelf.json`). A job is queued, downloading, renaming or failed; when it finishes it leaves the job list and becomes a shelf item. Emits every change on `events`, which `server.js` forwards over SSE. Also visitor ownership, quotas, expiry (`tidy`) and free-space warnings. |
@@ -32,12 +35,13 @@ Everything that runs on the RaveBSD server. Plain Node 24 ES modules, no framewo
 - The page never sends a URL for the server to fetch. Downloads go by result id (`getResult` in sources.js), files and covers by shelf id. Links stay on the server.
 - Anything fetched from a scraped link goes through `netguard.fetchPublic`.
 - File names from the internet go through `rename.safeSegment`; files are only served if `jobs.fileFor()` finds them inside a shelf folder.
-- Secrets (`settings.secrets`, `settings.credentials`, `qbit.password`, `vpn.apiKey`) are never returned to the page. The admin's backup file (`/api/backup`) is the one place they leave the server.
+- Secrets (`settings.secrets`, `settings.credentials`, `qbit.password`, `vpn.apiKey`) are never returned to the page. A registry source's keys are stored in `settings.credentials[<id>]`, sent only to that source's own API, and cut out of error messages (`registry.redact`); Settings only learns whether each is set (`keysSet`). The admin's backup file (`/api/backup`) is the one place they leave the server.
 - `viewSettings` and `viewItem` in server.js strip folders, addresses and account names for non-admins.
 
 ## Where things are listed
 
-- **Sources**: the header comment of `sources.js` has the recipe for a new one. Each source also appears in `LIBRARIES` (`server.js`), `LIBS` (`public/js/search.js`) and `SRC_INFO` (`public/js/settings.js`), and its parser has a test in `test/sources.test.mjs`.
+- **Sources**: a new source is one module in `sources/`, imported in `sources/index.js`, with a test that reads a recorded answer from `test/fixtures/`. Nothing else needs a list edited: the page gets its name from the answer's `labels`, Settings its line from `info` and `group`, and key fields from `secrets`. The 13 built-in scrapers live in `sources.js` (its header has their recipe); each of those also appears in `LIBRARIES` (`server.js`), `LIBS` (`public/js/search.js`) and `SRC_INFO` (`public/js/settings.js`), with a parser test in `test/sources.test.mjs`.
+- **Library states** (Settings): `ok`, `slow`, `error`, `needsHuman` (a bot check a person must pass), `needsKey` (a registry source wants an API key, or its free budget ran out; not counted as needing attention), `off`, `guest`.
 - **Settings**: a key in `DEFAULTS` (`config.js`), plus `CHOICES` for a choice, is saved, validated and sent to admins automatically. Non-admins only see what `viewSettings` in `server.js` passes on. The controls are drawn in `public/js/settings.js`.
 - **API routes**: all live in `api()` in `server.js`, and are admin only unless listed in `OPEN`.
 
