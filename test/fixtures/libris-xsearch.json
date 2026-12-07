@@ -1,0 +1,194 @@
+{
+ "xsearch": {
+  "from": 1,
+  "to": 11,
+  "records": 11,
+  "list": [
+   {
+    "identifier": "http://libris.kb.se/bib/11930868",
+    "title": "Röda rummet : skildringar ur artist- och författarlivet",
+    "creator": "Strindberg, August, 1849-1912",
+    "type": "text",
+    "publisher": [
+     "Stockholm : Norstedt",
+     "Uppsala : A & W"
+    ],
+    "date": "1981",
+    "language": "swe",
+    "free": [
+     "https://litteraturbanken.se/forfattare/StrindbergA/titlar/RodaRummet/info",
+     [
+      "Fritt tillgänglig via Litteraturbanken"
+     ],
+     "https://litteraturbanken.se/txt/epub/StrindbergA_RodaRummet.epub",
+     [
+      "Hämta gratis epub direkt från Litteraturbanken"
+     ]
+    ]
+   },
+   {
+    "identifier": "http://libris.kb.se/bib/jvdqhvf9gqqftjk2",
+    "title": "Röda rummet",
+    "creator": "Strindberg, August, 1849-1912",
+    "isbn": "9789178937691",
+    "type": "E-book",
+    "publisher": [
+     "",
+     "Modernista"
+    ],
+    "date": "nnnn",
+    "language": "swe"
+   },
+   {
+    "identifier": "http://libris.kb.se/bib/13434634",
+    "title": "Röda rummet : skildringar ur artist- och författarlivet",
+    "creator": "Strindberg, August, 1849-1912",
+    "type": "text",
+    "publisher": "Stockholm : Litteraturbanken",
+    "date": "2012",
+    "language": "swe",
+    "free": [
+     "http://litteraturbanken.se/txt/epub/StrindbergA_RodaRummet.epub",
+     [
+      "Fritt tillgänglig via Litteraturbanken"
+     ]
+    ]
+   },
+   {
+    "identifier": "http://libris.kb.se/bib/19466973",
+    "title": "Röda rummet : skildringar ur artist- och författarlifvet",
+    "creator": "Strindberg, August, 1849-1912",
+    "type": "text",
+    "publisher": [
+     "Stockholm : Seligmann",
+     "Stockholm : Centraltr."
+    ],
+    "date": "1880",
+    "language": "swe",
+    "free": [
+     "http://hdl.handle.net/2077/43442",
+     [
+      "Fritt tillgänglig via Göteborgs universitetsbibliotek"
+     ],
+     "https://litteraturbanken.se/författare/StrindbergA/titlar/RödaRummet1880/info",
+     [
+      "Fritt tillgänglig via Litteraturbankens webbplats"
+     ]
+    ]
+   },
+   {
+    "identifier": "http://libris.kb.se/bib/hxwkhgszfwp914kj",
+    "title": "Utanför välfärdsstaten : Om frivilligt socialt arbete och ekonomisktutsatta barnfamiljer",
+    "creator": "Harju, Anne",
+    "type": "text",
+    "publisher": "Växjö universitet",
+    "date": "2009",
+    "language": "swe",
+    "free": [
+     "http://urn.kb.se/resolve?urn=urn:nbn:se:mau:diva-51131",
+     "http://mau.diva-portal.org/smash/get/diva2:1653055/FULLTEXT01"
+    ]
+   },
+   {
+    "identifier": "http://libris.kb.se/bib/16524743",
+    "title": "Utanför välfärdsstaten : Om frivilligt socialt arbete och ekonomiskt utsatta barnfamiljer",
+    "creator": "Harju, Anne, 1965-",
+    "type": "text",
+    "publisher": "Växjö : IVOSA",
+    "date": "2009",
+    "language": "swe",
+    "free": [
+     "http://urn.kb.se/resolve?urn=urn:nbn:se:vxu:diva-7340"
+    ]
+   },
+   {
+    "identifier": "http://libris.kb.se/bib/j4h1npgwgwv7nc3z",
+    "title": "Välfärdsstaten, sociala rättigheter och invandrarnas maktresurser : en jämförande studie om äldre invandrare från Mellanöstern i Stockholm, London och Berlin",
+    "creator": "Songur, Welat, 1962-",
+    "type": "text",
+    "language": "swe",
+    "free": [
+     "http://urn.kb.se/resolve?urn=urn:nbn:se:su:diva-142849",
+     [
+      "Tillgänglig för användare inom Sverige"
+     ]
+    ]
+   },
+   {
+    "identifier": "http://libris.kb.se/bib/r4l76xlppfz71vvv",
+    "title": "Välfärdsstaten och socialpolitiken i Sverige, höst, Växjö, helfart, campus",
+    "type": "text",
+    "publisher": [
+     "",
+     "Linnéuniversitetet"
+    ],
+    "date": [
+     "2021",
+     "2021-03-09T08:05:35+01:00"
+    ],
+    "language": [
+     "swe",
+     "und"
+    ],
+    "free": [
+     "https://lnu.se/kurs/valfardsstaten-och-socialpolitiken-i-sverige/"
+    ]
+   },
+   {
+    "identifier": "http://libris.kb.se/bib/tfsg9hhhrk957sl4",
+    "title": "10. Våld i välfärdsstaten",
+    "type": "sound recording",
+    "publisher": [
+     "",
+     "Göteborgs universitet"
+    ],
+    "date": [
+     "2024",
+     "2024-11-04T14:42:13+01:00"
+    ],
+    "language": "und",
+    "free": [
+     "https://api.kltr.nordu.net/p/302/sp/30200/playManifest/entryId/0_tim9wf3w/flavorId/0_g1u9xcs5/protocol/http/format/url/a.mp3?clientTag=feed:0_8typ8p92"
+    ]
+   },
+   {
+    "identifier": "http://libris.kb.se/bib/kzcb0pk7hkmprwrs",
+    "title": "In his or her opinion? : the gender gap in attitudes toward the welfare state in Sweden and Europe",
+    "creator": "Goossen, Mikael, 1988-",
+    "isbn": "9789178557028",
+    "type": "text",
+    "publisher": [
+     "Umeå : Department of Sociology, Umeå University",
+     "Umeå : Umeå Centre for Gender Studies, Graduate School for Gender Studies, Umeå University"
+    ],
+    "date": [
+     "2021",
+     "2021"
+    ],
+    "language": "eng",
+    "free": [
+     "http://urn.kb.se/resolve?urn=urn:nbn:se:umu:diva-189816",
+     [
+      "Fritt tillgänglig via Umeå universitet"
+     ],
+     "http://umu.diva-portal.org/smash/get/diva2:1613431/FULLTEXT03",
+     [
+      "Fritt tillgänglig via Umeå universitet"
+     ]
+    ]
+   },
+   {
+    "identifier": "http://libris.kb.se/bib/10533820",
+    "title": "Durkheims moralsociologi och välfärdsstaten",
+    "creator": "Jacobsson, Kerstin, 1966-",
+    "type": "text",
+    "publisher": "Stockholm : SCORE (Stockholms centrum för forskning om offentlig sektor",
+    "date": "2006",
+    "language": "swe",
+    "free": [
+     "http://www.score.su.se/polopoly_fs/1.26584.1320939799!/20063.pdf"
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,287 @@
+{
+ "hits": 6,
+ "data": [
+  {
+   "title": "Tjänstekvinnans son III–IV",
+   "titleid": "TjänstekvinnansSon",
+   "work_titleid": "TjänstekvinnansSon34",
+   "titlepath": "TjänstekvinnansSon34/TjänstekvinnansSon",
+   "lbworkid": "lb8203282",
+   "mediatype": "etext",
+   "has_epub": true,
+   "export": [
+    {
+     "type": "epub",
+     "size": 1007923
+    },
+    {
+     "type": "txt",
+     "size": 695100
+    },
+    {
+     "type": "workdb",
+     "size": 12124
+    },
+    {
+     "type": "xml",
+     "size": 912156
+    }
+   ],
+   "authors": [
+    {
+     "authorid": "StrindbergA",
+     "full_name": "August Strindberg"
+    },
+    {
+     "authorid": "LindströmH",
+     "full_name": "Hans Lindström",
+     "type": "editor"
+    }
+   ],
+   "work_authors": [
+    {
+     "authorid": "StrindbergA",
+     "full_name": "August Strindberg"
+    },
+    {
+     "authorid": "LindströmH",
+     "full_name": "Hans Lindström",
+     "type": "editor"
+    }
+   ],
+   "main_author": {
+    "authorid": "StrindbergA",
+    "full_name": "August Strindberg"
+   },
+   "imprintyear": "1996",
+   "language": "swe",
+   "show": true,
+   "librisid": "8203282",
+   "urn": "urn:nbn:se:lb-lb8203282-etext"
+  },
+  {
+   "title": "Samlade Verk. Nationalupplaga. 6. Röda rummet. Skildringar ur artist- och författarlivet",
+   "titleid": "RödaRummet",
+   "titlepath": "RödaRummet",
+   "lbworkid": "lb262937",
+   "mediatype": "etext",
+   "has_epub": true,
+   "export": [
+    {
+     "type": "epub",
+     "size": 785705
+    },
+    {
+     "type": "txt",
+     "size": 621826
+    },
+    {
+     "type": "workdb",
+     "size": 12821
+    },
+    {
+     "type": "xml",
+     "size": 777388
+    }
+   ],
+   "authors": [
+    {
+     "authorid": "StrindbergA",
+     "full_name": "August Strindberg"
+    },
+    {
+     "authorid": "SmedmarkCR",
+     "full_name": "Carl Reinhold Smedmark",
+     "type": "editor"
+    }
+   ],
+   "main_author": {
+    "authorid": "StrindbergA",
+    "full_name": "August Strindberg"
+   },
+   "imprintyear": "1981",
+   "language": "swe",
+   "show": true,
+   "librisid": "262937",
+   "urn": "urn:nbn:se:lb-lb262937-etext"
+  },
+  {
+   "title": "Röda rummet",
+   "titleid": "RödaRummetRoman",
+   "work_titleid": "RödaRummet",
+   "titlepath": "RödaRummet/RödaRummetRoman",
+   "lbworkid": "lb262937",
+   "mediatype": "etext",
+   "has_epub": true,
+   "export": [
+    {
+     "type": "epub",
+     "size": 785705
+    },
+    {
+     "type": "txt",
+     "size": 621826
+    },
+    {
+     "type": "workdb",
+     "size": 12821
+    },
+    {
+     "type": "xml",
+     "size": 777388
+    }
+   ],
+   "authors": [
+    {
+     "authorid": "StrindbergA",
+     "full_name": "August Strindberg"
+    },
+    {
+     "authorid": "SmedmarkCR",
+     "full_name": "Carl Reinhold Smedmark",
+     "type": "editor"
+    }
+   ],
+   "work_authors": [
+    {
+     "authorid": "StrindbergA",
+     "full_name": "August Strindberg"
+    },
+    {
+     "authorid": "SmedmarkCR",
+     "full_name": "Carl Reinhold Smedmark",
+     "type": "editor"
+    }
+   ],
+   "main_author": {
+    "authorid": "StrindbergA",
+    "full_name": "August Strindberg"
+   },
+   "imprintyear": "1981",
+   "language": "swe",
+   "show": true,
+   "librisid": "262937",
+   "urn": "urn:nbn:se:lb-lb262937-etext"
+  },
+  {
+   "title": "Samlade Verk 6. Röda rummet. Textkritisk kommentar",
+   "titleid": "StrindbergTK6",
+   "titlepath": "StrindbergTK6",
+   "lbworkid": "lb99909006",
+   "mediatype": "pdf",
+   "has_epub": false,
+   "authors": [
+    {
+     "authorid": "StrindbergA",
+     "full_name": "August Strindberg"
+    },
+    {
+     "authorid": "SandbergH",
+     "full_name": "Hans Sandberg",
+     "type": "scholar"
+    },
+    {
+     "authorid": "BrundinM",
+     "full_name": "Margareta Brundin",
+     "type": "scholar"
+    }
+   ],
+   "main_author": {
+    "authorid": "StrindbergA",
+    "full_name": "August Strindberg"
+   },
+   "imprintyear": "2008",
+   "language": "swe",
+   "show": true
+  },
+  {
+   "title": "Hidden",
+   "titleid": "StrindbergTK6",
+   "titlepath": "StrindbergTK6",
+   "lbworkid": "lb1",
+   "mediatype": "pdf",
+   "has_epub": false,
+   "authors": [
+    {
+     "authorid": "StrindbergA",
+     "full_name": "August Strindberg"
+    },
+    {
+     "authorid": "SandbergH",
+     "full_name": "Hans Sandberg",
+     "type": "scholar"
+    },
+    {
+     "authorid": "BrundinM",
+     "full_name": "Margareta Brundin",
+     "type": "scholar"
+    }
+   ],
+   "main_author": {
+    "authorid": "StrindbergA",
+    "full_name": "August Strindberg"
+   },
+   "imprintyear": "2008",
+   "language": "swe",
+   "show": false
+  },
+  {
+   "title": "Etext utan epub",
+   "titleid": "Utan",
+   "work_titleid": null,
+   "titlepath": "RödaRummet/RödaRummetRoman",
+   "lbworkid": "lb2",
+   "mediatype": "etext",
+   "has_epub": false,
+   "export": [
+    {
+     "type": "epub",
+     "size": 785705
+    },
+    {
+     "type": "txt",
+     "size": 621826
+    },
+    {
+     "type": "workdb",
+     "size": 12821
+    },
+    {
+     "type": "xml",
+     "size": 777388
+    }
+   ],
+   "authors": [
+    {
+     "authorid": "StrindbergA",
+     "full_name": "August Strindberg"
+    },
+    {
+     "authorid": "SmedmarkCR",
+     "full_name": "Carl Reinhold Smedmark",
+     "type": "editor"
+    }
+   ],
+   "work_authors": [
+    {
+     "authorid": "StrindbergA",
+     "full_name": "August Strindberg"
+    },
+    {
+     "authorid": "SmedmarkCR",
+     "full_name": "Carl Reinhold Smedmark",
+     "type": "editor"
+    }
+   ],
+   "main_author": {
+    "authorid": "StrindbergA",
+    "full_name": "August Strindberg"
+   },
+   "imprintyear": "1981",
+   "language": "swe",
+   "show": true,
+   "librisid": "262937",
+   "urn": "urn:nbn:se:lb-lb262937-etext"
+  }
+ ]
+}

@@ -1,0 +1,186 @@
+{
+ "meta": {
+  "count": 25,
+  "page": 1,
+  "per_page": 25
+ },
+ "results": [
+  {
+   "id": "https://openalex.org/W3046734497",
+   "title": "The welfare state and risk perceptions: the Novel Coronavirus Pandemic and public concern in 70 countries",
+   "doi": "https://doi.org/10.1080/14616696.2020.1793215",
+   "language": "en",
+   "publication_year": 2020,
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Nate Breznau"
+     }
+    }
+   ],
+   "best_oa_location": {
+    "landing_page_url": "https://doi.org/10.1080/14616696.2020.1793215",
+    "pdf_url": null,
+    "is_oa": true,
+    "source": {
+     "id": "https://openalex.org/S118409008",
+     "display_name": "European Societies"
+    }
+   },
+   "locations": [
+    {
+     "landing_page_url": "https://doi.org/10.1080/14616696.2020.1793215",
+     "pdf_url": null,
+     "is_oa": true,
+     "source": {
+      "id": "https://openalex.org/S118409008",
+      "display_name": "European Societies"
+     }
+    },
+    {
+     "landing_page_url": "https://doi.org/10.31235/osf.io/96fd2",
+     "pdf_url": "https://osf.io/96fd2/download",
+     "is_oa": true,
+     "source": {
+      "id": "https://openalex.org/S4306401238",
+      "display_name": "SocArXiv (OSF Preprints)"
+     }
+    },
+    {
+     "landing_page_url": "https://osf.io/96fd2",
+     "pdf_url": null,
+     "is_oa": true,
+     "source": {
+      "id": "https://openalex.org/S4306401238",
+      "display_name": "SocArXiv (OSF Preprints)"
+     }
+    },
+    {
+     "landing_page_url": "http://doi.org/10.31235/OSF.IO/96FD2",
+     "pdf_url": null,
+     "is_oa": false,
+     "source": {
+      "id": "https://openalex.org/S4306401238",
+      "display_name": "SocArXiv (OSF Preprints)"
+     }
+    }
+   ],
+   "type": "article"
+  },
+  {
+   "id": "https://openalex.org/W3120574934",
+   "title": "Mapping Welfare State Development in (post) Neoliberal Latin America",
+   "doi": "https://doi.org/10.1007/s11205-020-02575-6",
+   "language": "en",
+   "publication_year": 2021,
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Gibrán Cruz‐Martínez"
+     }
+    }
+   ],
+   "best_oa_location": {
+    "landing_page_url": "https://doi.org/10.31235/osf.io/5pjgs",
+    "pdf_url": "https://osf.io/5pjgs/download",
+    "is_oa": true,
+    "source": {
+     "id": "https://openalex.org/S4306401238",
+     "display_name": "SocArXiv (OSF Preprints)"
+    }
+   },
+   "locations": [
+    {
+     "landing_page_url": "https://doi.org/10.1007/s11205-020-02575-6",
+     "pdf_url": null,
+     "is_oa": false,
+     "source": {
+      "id": "https://openalex.org/S112952035",
+      "display_name": "Social Indicators Research"
+     }
+    },
+    {
+     "landing_page_url": "https://doi.org/10.31235/osf.io/5pjgs",
+     "pdf_url": "https://osf.io/5pjgs/download",
+     "is_oa": true,
+     "source": {
+      "id": "https://openalex.org/S4306401238",
+      "display_name": "SocArXiv (OSF Preprints)"
+     }
+    },
+    {
+     "landing_page_url": "http://link.springer.com/10.1007/s11205-020-02575-6",
+     "pdf_url": null,
+     "is_oa": false,
+     "source": {
+      "id": "https://openalex.org/S4306401271",
+      "display_name": "RePEc: Research Papers in Economics"
+     }
+    },
+    {
+     "landing_page_url": "http://hdl.handle.net/10261/256485",
+     "pdf_url": null,
+     "is_oa": false,
+     "source": {
+      "id": "https://openalex.org/S4306400616",
+      "display_name": "DIGITAL.CSIC (Spanish National Research Council (CSIC))"
+     }
+    }
+   ],
+   "type": "article"
+  },
+  {
+   "id": "https://openalex.org/W4243882020",
+   "title": "Bi-Directional Feedback to the Welfare State and Public Opinion",
+   "doi": "https://doi.org/10.31235/osf.io/h8aqe",
+   "language": "en",
+   "publication_year": 2020,
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Nate Breznau"
+     }
+    }
+   ],
+   "best_oa_location": {
+    "landing_page_url": "https://doi.org/10.31235/osf.io/h8aqe",
+    "pdf_url": null,
+    "is_oa": true,
+    "source": {
+     "id": "https://openalex.org/S4306401238",
+     "display_name": "SocArXiv (OSF Preprints)"
+    }
+   },
+   "locations": [
+    {
+     "landing_page_url": "https://doi.org/10.31235/osf.io/h8aqe",
+     "pdf_url": null,
+     "is_oa": true,
+     "source": {
+      "id": "https://openalex.org/S4306401238",
+      "display_name": "SocArXiv (OSF Preprints)"
+     }
+    },
+    {
+     "landing_page_url": "https://osf.io/h8aqe",
+     "pdf_url": null,
+     "is_oa": true,
+     "source": {
+      "id": "https://openalex.org/S4306401238",
+      "display_name": "SocArXiv (OSF Preprints)"
+     }
+    },
+    {
+     "landing_page_url": "http://doi.org/10.31235/OSF.IO/H8AQE",
+     "pdf_url": null,
+     "is_oa": false,
+     "source": {
+      "id": "https://openalex.org/S4306401238",
+      "display_name": "SocArXiv (OSF Preprints)"
+     }
+    }
+   ],
+   "type": "preprint"
+  }
+ ]
+}

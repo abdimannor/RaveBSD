@@ -1,0 +1,202 @@
+{
+ "meta": {
+  "count": 351817,
+  "page": 1,
+  "per_page": 25
+ },
+ "results": [
+  {
+   "id": "https://openalex.org/W4411662372",
+   "title": "Bankminded: Banks as Intimate Agents of Everyday Life in Welfare State Sweden",
+   "doi": "https://doi.org/10.1007/978-3-031-77653-3",
+   "language": "en",
+   "publication_year": 2025,
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Orsi Husz"
+     }
+    }
+   ],
+   "best_oa_location": {
+    "landing_page_url": "https://doi.org/10.1007/978-3-031-77653-3",
+    "pdf_url": "https://link.springer.com/content/pdf/10.1007/978-3-031-77653-3.pdf",
+    "is_oa": true,
+    "source": {
+     "id": "https://openalex.org/S4210178363",
+     "display_name": "Palgrave studies in economic history"
+    }
+   },
+   "locations": [
+    {
+     "landing_page_url": "https://doi.org/10.1007/978-3-031-77653-3",
+     "pdf_url": "https://link.springer.com/content/pdf/10.1007/978-3-031-77653-3.pdf",
+     "is_oa": true,
+     "source": {
+      "id": "https://openalex.org/S4210178363",
+      "display_name": "Palgrave studies in economic history"
+     }
+    },
+    {
+     "landing_page_url": "https://library.oapen.org/handle/20.500.12657/104196",
+     "pdf_url": "https://library.oapen.org/bitstream/20.500.12657/104196/1/9783031776533.pdf",
+     "is_oa": true,
+     "source": {
+      "id": "https://openalex.org/S4306402535",
+      "display_name": "OAPEN (The OAPEN Foundation)"
+     }
+    },
+    {
+     "landing_page_url": "https://doi.org/10.1007/978-3-031-77653-3",
+     "pdf_url": null,
+     "is_oa": false,
+     "source": null
+    },
+    {
+     "landing_page_url": "https://directory.doabooks.org/handle/20.500.12854/162813",
+     "pdf_url": null,
+     "is_oa": true,
+     "source": {
+      "id": "https://openalex.org/S4306400539",
+      "display_name": "Directory of Open access Books (OAPEN Foundation)"
+     }
+    }
+   ],
+   "type": "book"
+  },
+  {
+   "id": "https://openalex.org/W4214537810",
+   "title": "The policing of alcoholics: Power and resistance in early welfare-state Sweden",
+   "doi": "https://doi.org/10.1080/03468755.2022.2035813",
+   "language": "en",
+   "publication_year": 2022,
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Roddy Nilsson"
+     }
+    }
+   ],
+   "best_oa_location": {
+    "landing_page_url": "https://doi.org/10.1080/03468755.2022.2035813",
+    "pdf_url": "https://www.tandfonline.com/doi/pdf/10.1080/03468755.2022.2035813?needAccess=true",
+    "is_oa": true,
+    "source": {
+     "id": "https://openalex.org/S94074959",
+     "display_name": "Scandinavian Journal of History"
+    }
+   },
+   "locations": [
+    {
+     "landing_page_url": "https://doi.org/10.1080/03468755.2022.2035813",
+     "pdf_url": "https://www.tandfonline.com/doi/pdf/10.1080/03468755.2022.2035813?needAccess=true",
+     "is_oa": true,
+     "source": {
+      "id": "https://openalex.org/S94074959",
+      "display_name": "Scandinavian Journal of History"
+     }
+    }
+   ],
+   "type": "article"
+  },
+  {
+   "id": "https://openalex.org/W1995169464",
+   "title": "Population Aging and the Future of the Welfare State: The Example of Sweden",
+   "doi": "https://doi.org/10.1111/j.1728-4457.2011.00382.x",
+   "language": "en",
+   "publication_year": 2011,
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Tommy Bengtsson"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Kirk Scott"
+     }
+    }
+   ],
+   "best_oa_location": {
+    "landing_page_url": "https://doi.org/10.1111/j.1728-4457.2011.00382.x",
+    "pdf_url": "https://onlinelibrary.wiley.com/doi/pdfdirect/10.1111/j.1728-4457.2011.00382.x",
+    "is_oa": true,
+    "source": {
+     "id": "https://openalex.org/S32314625",
+     "display_name": "Population and Development Review"
+    }
+   },
+   "locations": [
+    {
+     "landing_page_url": "https://doi.org/10.1111/j.1728-4457.2011.00382.x",
+     "pdf_url": "https://onlinelibrary.wiley.com/doi/pdfdirect/10.1111/j.1728-4457.2011.00382.x",
+     "is_oa": true,
+     "source": {
+      "id": "https://openalex.org/S32314625",
+      "display_name": "Population and Development Review"
+     }
+    },
+    {
+     "landing_page_url": "https://pubmed.ncbi.nlm.nih.gov/21280369",
+     "pdf_url": null,
+     "is_oa": false,
+     "source": {
+      "id": "https://openalex.org/S4306525036",
+      "display_name": "PubMed"
+     }
+    },
+    {
+     "landing_page_url": "https://lup.lub.lu.se/record/1832517",
+     "pdf_url": null,
+     "is_oa": false,
+     "source": {
+      "id": "https://openalex.org/S4306400536",
+      "display_name": "Lund University Publications (Lund University)"
+     }
+    },
+    {
+     "landing_page_url": "http://citeseerx.ist.psu.edu/viewdoc/summary?doi=10.1.1.303.3394",
+     "pdf_url": null,
+     "is_oa": false,
+     "source": null
+    }
+   ],
+   "type": "article"
+  },
+  {
+   "id": "https://openalex.org/W7207934309",
+   "title": "Labor Movement in Japan and \"Welfare State\" : Sweden as the material",
+   "doi": null,
+   "language": "ja",
+   "publication_year": 2000,
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Masaki Saruta"
+     }
+    }
+   ],
+   "best_oa_location": {
+    "landing_page_url": "https://chukyo-u.repo.nii.ac.jp/records/15926",
+    "pdf_url": null,
+    "is_oa": true,
+    "source": {
+     "id": "https://openalex.org/S4306541109",
+     "display_name": "中京経営研究"
+    }
+   },
+   "locations": [
+    {
+     "landing_page_url": "https://chukyo-u.repo.nii.ac.jp/records/15926",
+     "pdf_url": null,
+     "is_oa": true,
+     "source": {
+      "id": "https://openalex.org/S4306541109",
+      "display_name": "中京経営研究"
+     }
+    }
+   ],
+   "type": "article"
+  }
+ ]
+}
