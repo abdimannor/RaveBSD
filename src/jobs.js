@@ -590,6 +590,17 @@ async function place(from, to, copy) {
 // Every target must stay inside the shelf folder, whatever the template or the source said.
 const inside = (dir, p) => { const r = path.resolve(dir, p); if (r !== dir && !r.startsWith(dir + path.sep)) throw new Error('Bad file name'); return r; };
 
+const biggest = list => list.map(f => [f, fs.statSync(f).size]).sort((a, b) => b[1] - a[1])[0][0];
+// An audiobook template split into the book's folder and its track names. The last segment names the tracks
+// when it holds {track}; a template without it names one file, so that file's name (less its extension) becomes
+// the folder and the tracks are numbered inside it. Otherwise every track got the same name and overwrote the last,
+// and the folder was the author's.
+export function trackTemplates(tpl) {
+    const parts = String(tpl || '').split('/');
+    if (/\{track\}/.test(parts[parts.length - 1])) return { folderT: parts.slice(0, -1).join('/'), trackT: parts[parts.length - 1] };
+    return { folderT: parts.join('/').replace(/\.\{ext\}$/, '').replace(/\.[a-z0-9]{2,5}$/i, ''), trackT: '{track} - {title}.{ext}' };
+}
+
 // Exported for the tests.
 export async function fileIt(j, files, { copy = false, srcRoot = '' } = {}) {
     j.state = 'renaming'; j.progress = 1; announceJobs();
@@ -597,20 +608,21 @@ export async function fileIt(j, files, { copy = false, srcRoot = '' } = {}) {
     const book = { author: j.author, title: j.title, year: j.year, series: j.series, narrator: j.narrator };
     const rename = settings.shelves.rename;
     const dup = settings.shelves.duplicate;
+    const tidy = { tidy: settings.shelves.tidy };
     let mainPath, placed = [];
 
     const audio = files.filter(f => AUDIO_EXT.test(f));
     const multi = j.kind === 'audiobook' && audio.length > 1;
     if (!multi) {
-        // One file: the book itself (for torrents, the biggest matching file).
-        const pick = files.length === 1 ? files[0]
-            : (j.kind === 'audiobook' ? audio : files.filter(f => /\.(epub|pdf|mobi|azw3?|fb2|djvu|cbz|cbr|txt|rtf|docx?)$/i.test(f)))
-                .concat(files).sort((a, b) => fs.statSync(b).size - fs.statSync(a).size)[0];
+        // One file: the book itself (for torrents, the biggest file of a book format; any file only when none is).
+        const matching = j.kind === 'audiobook' ? audio : files.filter(f => /\.(epub|pdf|mobi|azw3?|fb2|djvu|cbz|cbr|txt|rtf|docx?)$/i.test(f));
+        const pick = files.length === 1 ? files[0] : biggest(matching.length ? matching : files);
         const ext = (pick.match(/\.([a-z0-9]{2,5})$/i) || [])[1] && !pick.endsWith('.part') ? pick.match(/\.([a-z0-9]{2,5})$/i)[1] : j.format || 'bin';
         j.format = ext.toLowerCase();
         let rel;
         if (!rename) rel = safeSegment(settings.shelves.tidy ? tidyName(j.originalName || path.basename(pick)) : (j.originalName || path.basename(pick))) || j.id + '.' + j.format;
-        else rel = j.kind === 'audiobook' ? singleFileAudiobook(templateFor(j.kind), { ...book, ext: j.format })
+        // ponytail: singleFileAudiobook (rename.js) does not take the tidy option yet, so it always tidies.
+        else rel = j.kind === 'audiobook' ? singleFileAudiobook(templateFor(j.kind), { ...book, ext: j.format }, tidy)
             : applyTemplate(templateFor(j.kind), { ...book, ext: j.format }, { tidy: settings.shelves.tidy });
         let target = inside(dir, rel);
         if (taken(target)) {
@@ -624,22 +636,25 @@ export async function fileIt(j, files, { copy = false, srcRoot = '' } = {}) {
     } else {
         // Many tracks: a folder named from the template, tracks numbered in order, cover alongside.
         audio.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+        const { folderT, trackT } = trackTemplates(templateFor(j.kind));
         let folder;
         if (!rename) folder = inside(dir, safeSegment(path.basename(srcRoot || j.title)) || j.id);
-        else folder = inside(dir, applyTemplate(templateFor(j.kind), { ...book, track: 1, trackCount: audio.length, ext: 'x' }).split('/').slice(0, -1).join('/') || safeSegment(j.title) || j.id);
+        else folder = inside(dir, applyTemplate(folderT, book, tidy) || safeSegment(j.title) || j.id);
         if (taken(folder)) {
             if (dup === 'skip') return finish(j, null, 'Already on your shelf, so it was skipped', folder);
-            if (dup === 'both' || filing.has(folder)) folder = numberedPath(folder, taken);
+            // "Replace it" only ever replaces a book on the shelf, never a folder that merely has the name (an
+            // author's folder, say, which holds their other books).
+            const onShelf = shelf.items.some(i => !i.removedAt && path.resolve(i.path) === folder);
+            if (dup === 'both' || filing.has(folder) || !onShelf) folder = numberedPath(folder, taken);
         }
         filing.add(folder);
         // Built under a temporary name and renamed when complete, so a folder cut short never passes for the book.
         const building = folder + '.incoming';
         try {
             await fsp.rm(building, { recursive: true, force: true });
-            const tpl = templateFor(j.kind);
             for (let i = 0; i < audio.length; i++) {
                 const ext = audio[i].match(/\.([a-z0-9]+)$/i)[1].toLowerCase();
-                const name = rename ? applyTemplate(tpl, { ...book, track: i + 1, trackCount: audio.length, ext }).split('/').pop() : path.relative(srcRoot, audio[i]);
+                const name = rename ? applyTemplate(trackT, { ...book, track: i + 1, trackCount: audio.length, ext }, tidy) : path.relative(srcRoot, audio[i]);
                 const target = inside(building, name);
                 await place(audio[i], target, copy);
                 placed.push(path.join(folder, path.relative(building, target)));
