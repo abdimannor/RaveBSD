@@ -198,11 +198,11 @@ async function guardRequests(c, page, guard) {
             const u = new URL(e.request.url);
             if (/^(blob|data):$/.test(u.protocol)) ok = true;
             else {
-                if (!verdicts.has(u.host)) verdicts.set(u.host, Promise.resolve(guard(u.href)).then(() => true, () => false));
+                if (!verdicts.has(u.host)) verdicts.set(u.host, Promise.resolve().then(() => guard(u.href)).then(() => true, () => false));
                 ok = await verdicts.get(u.host);
             }
-            if (!ok && !state.refused) state.refused = u.href;
         } catch (err) { ok = false; }
+        if (!ok && !state.refused) state.refused = e.request.url;
         cdp.send(ok ? 'Fetch.continueRequest' : 'Fetch.failRequest', ok ? { requestId: e.requestId } : { requestId: e.requestId, errorReason: 'AccessDenied' }).catch(() => {});
     });
     await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
@@ -249,7 +249,7 @@ export async function browserDownload(url, dest, { signal, onProgress, stallMs =
                 if (challenge) return { ok: false, html, challenge };
                 // An ordinary page that starts its download by script or a refresh gets a few seconds.
                 file = await Promise.race([dl, sleep(5000).then(() => null)]);
-            } else if (file === 'aborted') file = await Promise.race([dl, sleep(5000).then(() => null)]);
+            } else if (file === 'aborted' && !guarded.refused) file = await Promise.race([dl, sleep(5000).then(() => null)]);
             if (guarded.refused) return { ok: false, html: '', error: 'That link points inside a private network' };
             if (!file) return { ok: false, html: await htmlOf(page) };
             if (stop.aborted) { await file.cancel().catch(() => {}); return null; }
