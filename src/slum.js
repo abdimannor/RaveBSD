@@ -9,7 +9,8 @@ import { settings } from './config.js';
 const SLUM_URL = 'https://open-slum.org/';
 const STATUS_URL = 'https://open-slum.org/status.json';
 const EVERY_MS = 30 * 60e3;
-const UA = 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0';
+// SLUM is a public status page with no bot check, so RaveBSD says who it is (both URLs answer it, 2026-12-07).
+const UA = 'RaveBSD/2.0 (+https://github.com/IdleEndeavor/RaveBSD)';
 // Lower is better. Domains SLUM does not know sit between protected and down.
 export const RANK = { up: 0, degraded: 1, protected: 2, unknown: 2.5, down: 3 };
 // Which of SLUM's domains each RaveBSD source can use for searching.
