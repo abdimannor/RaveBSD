@@ -10,6 +10,9 @@ Plain Node scripts using `node:assert`. No test framework, no network (the acces
 | `slum.test.mjs` | Reading SLUM's status page and ordering mirrors by it (`src/slum.js`). |
 | `netguard.test.mjs` | Private, loopback, link-local, carrier-grade NAT and IPv6 forms are refused; public addresses pass (`src/netguard.js`). |
 | `zip.test.mjs` | A folder zipped by `zipFolder` unpacks with `extractZip`, and an entry naming a path outside the folder is skipped (`src/zip.js`). |
+| `browser.test.mjs` | Checks for people are recognised and the idle rule. With Chromium installed, against a local server: the private-address guard (first request and redirects, and a refused image on the page not failing the download), a check stopping a download at once, saving outside the lane with progress, cancelling, and abandoned jobs not running. Skips the browser part cleanly without Chromium. |
+| `annas.test.mjs` | Anna's member API (`src/annas.js`) against a stand-in fetch: links and counts, each refusal (key, not a member, no downloads left, no fast copy), mirror failover, the key only going to Anna's own domains with no redirect followed, and `redact()`. |
+| `download.test.mjs` | Direct downloads in `src/jobs.js` with fetch and DNS replaced: LibGen failover on an expired key and a network error, its placeholder page, the md5 fallback, Anna's key going first while LibGen fails and never for visitors, cancelling, leftover temp files, and filing (audiobook templates without `{track}`, for tracks and one-file books, "Replace it", tidy names, torrent file pick), and visitors not offered md5-only downloads that need the key. |
 | `access.test.mjs` | The three access modes end to end: who may reach which route, sign-in, visitors' own shelves, shared copies, quotas and expiry. |
 
 ## How the tests are written

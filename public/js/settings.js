@@ -121,6 +121,11 @@ function libraries() {
     const order = mirror && mirrors.includes(mirror) ? [mirror, ...mirrors.filter(x => x !== mirror)] : mirrors;
     const cardSwitch = (src, label) => `<button type="button" class="switch" role="switch" aria-checked="${!off.has(src) && !(src === 'mobilism' && !m.login)}" aria-label="${label} on or off" data-src="${src}"></button>`;
     const zState = off.has('zlibrary') ? 'Switched off' : z.needsVerify ? 'Needs a human' : z.login ? (z.error ? 'Login failed' : 'Signed in') : 'Working as a guest';
+    // Anna's member key: what its fast download API last said about the account.
+    const f = a.fast || {};
+    const fastLine = !f.configured ? "Members can add their account's secret key. Downloads then use Anna's fast servers after LibGen, or first while LibGen is failing. The key is only sent to Anna's own domains, and visitors' downloads never use it."
+        : f.error ? '' : f.blockedUntil ? 'No fast downloads left today.'
+        : f.left != null ? `${f.left}${f.perDay != null ? ' of ' + f.perDay : ''} fast downloads left today.` : 'Saved. The count shows after the first fast download.';
     const mState = off.has('mobilism') ? 'Switched off' : !m.login ? 'Off, needs a free account' : m.error ? 'Login failed' : 'Signed in';
     return `<section class="sset" id="libraries" style="gap:10px">
         <h2 class="h-sec">Libraries</h2>
@@ -132,7 +137,11 @@ function libraries() {
             <span class="desc" style="color:#4A3500">${a.needsVerify ? "It wants proof you're a person. RaveBSD won't solve that for you: open the server's browser here, pass the check yourself, and it's remembered." : 'Answering for now. If it starts asking for proof that you are a person, pass the check here and it is remembered.'}</span>
             ${a.browser === false ? '<span class="desc" style="color:#4A3500;font-weight:700">The background browser is not installed, so the check cannot be opened. Use the image with the browser, or install Chromium.</span>' : ''}
             <button type="button" class="btn dark" data-act="verify" ${a.browser === false ? ' disabled' : ''}>Open verification view</button>
-            <span class="mirrors">${order.map((h, i) => { const st = (mirrorInfo.find(d => d.host === h) || {}).status; return `<span title="${st ? 'SLUM: ' + st : ''}"${st ? ` style="box-shadow:inset 0 0 0 2px ${MIRROR_COLOURS[st] || 'transparent'}"` : ''}>${i + 1} ${i ? '.' + h.split('.').pop() : esc(h)}</span>`; }).join('')}</span></div>
+            <span class="mirrors">${order.map((h, i) => { const st = (mirrorInfo.find(d => d.host === h) || {}).status; return `<span title="${st ? 'SLUM: ' + st : ''}"${st ? ` style="box-shadow:inset 0 0 0 2px ${MIRROR_COLOURS[st] || 'transparent'}"` : ''}>${i + 1} ${i ? '.' + h.split('.').pop() : esc(h)}</span>`; }).join('')}</span>
+            <form data-form="annas" autocomplete="off" style="display:flex;flex-direction:column;gap:8px">
+                <label class="field">Member key (optional)<input class="input" type="password" name="key" placeholder="${f.configured ? 'Saved. Type to replace it.' : ''}" autocomplete="off"></label>
+                ${f.error ? `<span class="err" style="color:#8A2A12">${esc(f.error)}</span>` : ''}<span class="desc" style="color:#4A3500">${fastLine}</span>
+                <div class="btnrow"><button type="submit" class="btn dark" style="flex:1">Save key</button>${f.configured ? '<button type="button" class="btn outline-ink" data-act="forget-annas">Forget</button>' : ''}</div></form></div>
         <form class="pastel mint on-paper" data-form="zlib" autocomplete="off">
             <div class="ph"><span class="label" style="color:#0B5E43">${zState}</span>${cardSwitch('zlibrary', 'Z-Library')}</div>
             <b class="name">Z-Library</b>
@@ -557,6 +566,7 @@ async function click(e) {
             return;
         }
         case 'verify': { const z = t.dataset.site === 'zlibrary'; return openVerify(ok => { toast(ok ? `Check passed. ${z ? 'Z-Library' : "Anna's Archive"} answers again.` : 'Not passed yet'); reloadLibs(); }, z ? 'zlibrary' : 'annas'); }
+        case 'forget-annas': await api('/api/creds', { body: { annas: { key: null } } }); toast('Key removed'); return reloadLibs();
         case 'forget-zlib': case 'forget-mobilism': {
             const src = t.dataset.act.slice(7);
             await api('/api/creds', { body: { [src === 'zlib' ? 'zlib' : 'mobilism']: null } }); toast('Login removed'); return reloadLibs();
@@ -634,6 +644,14 @@ async function saveQbit(f, quiet) {
                 try { libs = await api('/api/creds', { body: { [f.dataset.form]: d } }); toast(f.dataset.form === 'mobilism' ? 'Saved. It joins the next search.' : 'Login saved'); }
                 catch (err) { toast(err.message); }
                 drawSection('libraries'); refreshStatus();
+                return;
+            }
+            case 'annas': {
+                if (!String(d.key || '').trim()) { toast('Paste the key from your Anna\'s Archive account page first'); return; }
+                const btn = $('button[type=submit]', f); btn.disabled = true;
+                try { libs = await api('/api/creds', { body: { annas: { key: d.key } } }); toast('Key saved. Downloads can use it now.'); }
+                catch (err) { toast(err.message); }
+                drawSection('libraries');
                 return;
             }
             case 'addlink': {

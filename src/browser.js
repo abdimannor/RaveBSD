@@ -1,32 +1,78 @@
 // Optional background browser (Playwright, Chromium). One persistent profile in the data directory
 // so a site's verification, once passed by the user (see Remote verification), is remembered for later
 // searches. Fails soft everywhere: without Playwright/Chromium every function returns null/false.
+//
+// It is an honest automated browser: it reports its own user agent and automation flags, and it never waits for
+// a site's check for people to clear by itself (that would be a machine passing it). When a page is such a check,
+// it stops and says so, and a person passes it in the Verify view.
 import path from 'node:path';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { assertPublicUrl } from './netguard.js';
 
-// A desktop browser UA with the installed Chromium's real major version. A fixed older version contradicted
-// what the browser itself reports, and bot checks (Z-Library's DiamWall) failed even a person's click for it.
-// Sites tie cookies to the UA, so it only changes when Chromium is updated.
-const uaFor = version => `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${String(version).split('.')[0]}.0.0.0 Safari/537.36`;
-let chromeUa = '';
 const IDLE_CLOSE_MS = 5 * 60 * 1000;
 
 let profileDir = path.join(process.cwd(), 'data', 'browser-profile');
+// Files the browser is downloading land here first (under random names), so a download's progress can be read.
+const downloadsDir = () => path.join(path.dirname(profileDir), 'browser-downloads');
 export const setProfileDir = d => { profileDir = path.join(d, 'browser-profile'); };
 
 let ctx = null;        // headless context, kept open between searches and closed when idle
 let idleTimer = null;
 let chain = Promise.resolve(); // one browser job at a time: a profile can only be opened once
+let busy = 0;          // queue jobs running
+const downloads = new Set(); // AbortControllers of files being saved, outside the queue
 
 const playwright = () => import('playwright').catch(() => null);
 // page.content() waits for a navigation in progress, forever if the page never finishes loading.
 const htmlOf = page => Promise.race([page.content().catch(() => ''), new Promise(ok => setTimeout(() => ok(''), 5000).unref())]);
-// A job that hangs (a page that never settles) must not block every later one, so each gets at most 60 s
-// and then answers with fallback. ponytail: the stuck page stays open until the browser idles out.
-const queue = (fn, fallback = null, maxMs = 60e3) => {
-    const run = () => Promise.race([fn(), new Promise(ok => setTimeout(() => { console.warn(`Background browser job took over ${Math.round(maxMs / 1000)} s, skipped`); ok(fallback); }, maxMs).unref())]);
+const sleep = ms => new Promise(ok => setTimeout(ok, ms).unref());
+const aborted = signal => new Promise(ok => { if (signal.aborted) ok(); else signal.addEventListener('abort', ok, { once: true }); });
+
+// Pages that are a site's check for people rather than its content. Names the check, or ''.
+const CHALLENGES = [
+    [/DiamWall/, 'DiamWall'],
+    [/ddg-captcha|<title>DDoS-Guard|\/\.well-known\/ddos-guard\//i, 'DDoS-Guard'],
+    [/anubis_challenge|within\.website\/x\/cmd\/anubis|<title>Making sure you(?:'|&#39;|’)re not a bot/i, 'Anubis'],
+    [/challenges\.cloudflare\.com|cf-chl-|cf_chl_opt|<title>Just a moment\.\.\.<\/title>/i, 'Cloudflare'],
+];
+export const challengeOf = html => (CHALLENGES.find(([re]) => re.test(html || '')) || [])[1] || '';
+
+// The context closes after 5 idle minutes, but never under a running job, a file being saved (Playwright deletes
+// a context's downloads when it closes) or the Verify view.
+export const idleShouldClose = ({ open, busy, downloading, verify }) => !!open && !busy && !downloading && !verify;
+function armIdle() {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+        if (idleShouldClose({ open: !!ctx, busy, downloading: downloads.size, verify: !!verify })) ctx.close().catch(() => {});
+        else if (ctx) armIdle();
+    }, IDLE_CLOSE_MS);
+    idleTimer.unref();
+}
+
+// One job at a time. A job that hangs must not block every later one: after maxMs its signal aborts (the job
+// closes its page) and the queue moves on with fallback. A job still waiting after waitMs is dropped unrun, as
+// the search that wanted it has given up by then. signal: the caller gave up.
+const queue = (fn, fallback = null, { maxMs = 60e3, waitMs = 45e3, signal } = {}) => {
+    const queuedAt = Date.now();
+    const run = async () => {
+        if ((signal && signal.aborted) || Date.now() - queuedAt > waitMs) return fallback;
+        const ctrl = new AbortController();
+        const stop = () => ctrl.abort();
+        if (signal) signal.addEventListener('abort', stop, { once: true });
+        let timer;
+        busy++;
+        try {
+            const late = new Promise(ok => { timer = setTimeout(() => { console.warn(`Background browser job took over ${Math.round(maxMs / 1000)} s, stopped`); ctrl.abort(); ok(fallback); }, maxMs); });
+            return await Promise.race([fn(ctrl.signal), late, aborted(ctrl.signal).then(() => fallback)]);
+        } finally {
+            clearTimeout(timer); busy--;
+            if (signal) signal.removeEventListener('abort', stop);
+            armIdle();
+        }
+    };
     const p = chain.then(run, run); chain = p.catch(() => {}); return p;
 };
 
@@ -59,107 +105,205 @@ export async function ensureBrowser() {
 let sandboxed = null; // null until the first launch
 export const browserSandboxed = () => sandboxed;
 const sandboxRefused = e => /sandbox|namespace|clone|Operation not permitted|setuid/i.test(String(e && e.message));
-async function launchBoth(pw, args, sandbox) {
-    // The full Chromium build, not Playwright's stripped headless shell, which sites can tell apart from a browser.
-    // Playwright turns Chromium's sandbox off unless asked (chromiumSandbox).
-    const opts = { headless: true, channel: 'chromium', chromiumSandbox: sandbox, args, ignoreDefaultArgs: ['--enable-automation'] };
-    if (!chromeUa) { const b = await pw.chromium.launch(opts); chromeUa = uaFor(b.version()); await b.close(); }
-    return pw.chromium.launchPersistentContext(profileDir, { ...opts, userAgent: chromeUa });
-}
+// channel 'chromium' is the full build that ensureBrowser installs and browserAvailable looks for. Its own user
+// agent and automation flags are left as they are.
+const launch = (pw, args, sandbox) => pw.chromium.launchPersistentContext(profileDir, {
+    headless: true, channel: 'chromium', chromiumSandbox: sandbox, args, acceptDownloads: true, downloadsPath: downloadsDir(),
+});
 async function headlessContext() {
     if (!ctx) {
         const pw = await playwright();
         if (!pw) return null;
-        // A container's /dev/shm is small. Without the Blink flag the browser reports itself as automated, and bot
-        // checks then fail even a real person's click.
-        const args = [...(process.env.BROWSER_IN_CONTAINER ? ['--disable-dev-shm-usage'] : []), '--disable-blink-features=AutomationControlled'];
+        // Half-saved files from an earlier run are of no use to anyone.
+        await fsp.rm(downloadsDir(), { recursive: true, force: true }).catch(() => {});
+        // A container's /dev/shm is small.
+        const args = process.env.BROWSER_IN_CONTAINER ? ['--disable-dev-shm-usage'] : [];
         if (sandboxed !== false) {
-            try { ctx = await launchBoth(pw, args, true); sandboxed = true; }
+            try { ctx = await launch(pw, args, true); sandboxed = true; }
             catch (e) {
                 if (!sandboxRefused(e)) throw e;
                 sandboxed = false;
                 console.warn('The background browser cannot use its sandbox here, so it runs without it. In Docker, run the container with security_opt seccomp=seccomp-chromium.json (as compose.yaml does).');
             }
         }
-        if (!ctx) ctx = await launchBoth(pw, args, false);
-        ctx.on('close', () => { ctx = null; });
+        if (!ctx) ctx = await launch(pw, args, false);
+        const mine = ctx;
+        ctx.on('close', () => { if (ctx === mine) ctx = null; });
     }
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => { if (ctx && !verify) ctx.close().catch(() => {}); }, IDLE_CLOSE_MS);
     return ctx;
 }
 
-// Loads a page and waits until isReady(html) is true (e.g. a JS challenge or client-side search has
-// finished). Returns the HTML, or null if the browser is unavailable or the page never got ready.
-export function browserGet(url, { isReady = () => true, timeoutMs = 20000 } = {}) {
-    return queue(async () => {
+// Loads a page and waits until isReady(html) is true (a client-side search has finished). Returns the HTML, or
+// null if the browser is unavailable or the page never got ready. A check for people comes back at once, as it
+// is, so the caller can say a person has to pass it.
+export function browserGet(url, { isReady = () => true, timeoutMs = 20000, signal } = {}) {
+    return queue(async stop => {
         let page;
+        const close = () => { if (page) page.close().catch(() => {}); };
+        stop.addEventListener('abort', close, { once: true });
         try {
             const c = await headlessContext();
-            if (!c) return null;
+            if (!c || stop.aborted) return null;
             page = await c.newPage();
             await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs }).catch(() => {});
             const deadline = Date.now() + timeoutMs;
-            while (Date.now() < deadline) {
+            while (Date.now() < deadline && !stop.aborted) {
                 const html = await htmlOf(page);
-                if (isReady(html)) return html;
-                await page.waitForTimeout(500);
+                if (challengeOf(html) || isReady(html)) return html;
+                await sleep(500);
             }
             return null;
-        } catch (e) { return null; } finally { if (page) await page.close().catch(() => {}); }
-    });
+        } catch (e) { return null; } finally { stop.removeEventListener('abort', close); close(); }
+    }, null, { signal });
 }
 
 // fetch() run inside a page on that site, so it carries the browser's cookies, including a bot check the user
-// passed. Null when the page itself is still behind the check (blocked(html) says so). cookie: "a=1; b=2" to add.
+// passed. Null when the page itself is a check (blocked(html) says so, or it is one RaveBSD knows). cookie:
+// "a=1; b=2" to add.
 let apiPage = null;
-export function browserFetch(origin, path, init, blocked, cookie = '') {
-    return queue(async () => {
+export function browserFetch(origin, path, init, blocked, cookie = '', { signal } = {}) {
+    return queue(async stop => {
+        const drop = () => { if (apiPage) apiPage.close().catch(() => {}); apiPage = null; };
+        stop.addEventListener('abort', drop, { once: true });
         try {
             const c = await headlessContext();
-            if (!c) return null;
+            if (!c || stop.aborted) return null;
             if (!apiPage || apiPage.isClosed() || !apiPage.url().startsWith(origin)) {
                 if (apiPage && !apiPage.isClosed()) await apiPage.close().catch(() => {});
                 apiPage = await c.newPage();
                 await apiPage.goto(origin + '/', { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
             }
-            // A check that waves browsers through shows itself for a few seconds first.
-            const until = Date.now() + 12000;
-            while (blocked(await htmlOf(apiPage)) && Date.now() < until) await apiPage.waitForTimeout(500);
-            if (blocked(await htmlOf(apiPage))) { await apiPage.close().catch(() => {}); apiPage = null; return null; }
+            const html = await htmlOf(apiPage);
+            if (blocked(html) || challengeOf(html)) { drop(); return null; }
             const jar = cookie.split(/;\s*/).map(kv => kv.split('=')).filter(([n, v]) => n && v);
             if (jar.length) await c.addCookies(jar.map(([name, value]) => ({ name, value, url: origin })));
             return await apiPage.evaluate(([u, i]) => fetch(u, { ...i, signal: AbortSignal.timeout(15000) }).then(async r => ({ status: r.status, text: await r.text() })), [path, init]);
-        } catch (e) { return null; }
+        } catch (e) { return null; } finally { stop.removeEventListener('abort', drop); }
+    }, null, { signal });
+}
+
+// Every request the page makes, redirects included, may only reach public addresses (netguard's rule), so a
+// scraped link cannot point the server's browser at the owner's router. Playwright's page.route() is not asked
+// about redirects, so this uses Chromium's own request interception. guard(url) throws to refuse.
+// state.refused is only set for the page's own navigation and its redirects: an image or an ad frame that is
+// refused (a tracker a Pi-hole answers with 0.0.0.0, say) is blocked quietly and must not fail the download.
+// ponytail: Chromium looks the name up again itself (check-then-use, as in netguard), and frames running in
+// their own process are not covered.
+async function guardRequests(c, page, guard) {
+    const verdicts = new Map(); // scheme and host -> Promise<boolean>
+    const state = { refused: '' };
+    const cdp = await c.newCDPSession(page);
+    const top = await cdp.send('Page.getFrameTree').then(t => t.frameTree.frame.id, () => '');
+    cdp.on('Fetch.requestPaused', async e => {
+        let ok = false;
+        try {
+            const u = new URL(e.request.url);
+            if (/^(blob|data):$/.test(u.protocol)) ok = true;
+            else {
+                const k = u.protocol + u.host;
+                if (!verdicts.has(k)) verdicts.set(k, Promise.resolve().then(() => guard(u.href)).then(() => true, () => false));
+                ok = await verdicts.get(k);
+            }
+        } catch (err) { ok = false; }
+        if (!ok && !state.refused && e.resourceType === 'Document' && (!top || e.frameId === top)) state.refused = e.request.url;
+        cdp.send(ok ? 'Fetch.continueRequest' : 'Fetch.failRequest', ok ? { requestId: e.requestId } : { requestId: e.requestId, errorReason: 'AccessDenied' }).catch(() => {});
     });
+    await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
+    return state;
+}
+
+// The browser's file for a download that just started: the one in its downloads folder that was not there before.
+const listDownloads = () => { try { return fs.readdirSync(downloadsDir()); } catch (e) { return []; } };
+function sizeOfNew(before) {
+    const fresh = listDownloads().filter(f => !before.includes(f) && !before.includes(f.replace(/\.crdownload$/, '')));
+    let n = 0;
+    for (const f of fresh) { try { n = Math.max(n, fs.statSync(path.join(downloadsDir(), f)).size); } catch (e) { /* renamed just now */ } }
+    return n;
 }
 
 // Downloads a file the way a person's browser would: a real navigation in the background browser, which carries
 // its cookies, including a bot check the user passed by hand (Admin panel > Libraries). For links that loop on
 // such a check when fetched directly (Z-Library's guest /dl/ links). Saves to dest and answers
-// { ok: true, name, bytes }, or { ok: false, html } when the site showed a page instead of a file
-// (still behind the check, a login form, the guest limit), or null when the browser is unavailable.
-export function browserDownload(url, dest, { timeoutMs = 10 * 60e3 } = {}) {
-    return queue(async () => {
-        let page;
+// { ok: true, name, bytes }, or { ok: false, html, challenge?, error? } when no file came (a check for people,
+// a login form, the guest limit), or null when the browser is unavailable.
+// Starting the download holds the browser's one lane for at most a minute; the file is then saved outside it, so
+// searches carry on. signal cancels (the half-saved file is removed); onProgress(bytes) while it saves; a save
+// that grows by nothing for stallMs stops. guard is netguard's private-address check (tests replace it).
+export async function browserDownload(url, dest, { signal, onProgress, stallMs = 120e3, guard = assertPublicUrl } = {}) {
+    if (signal && signal.aborted) return { ok: false, html: '', error: 'Cancelled', cancelled: true };
+    const started = await queue(async stop => {
+        let page, keep = false;
+        const close = () => { if (page && !keep) page.close().catch(() => {}); };
+        stop.addEventListener('abort', close, { once: true });
         try {
             const c = await headlessContext();
-            if (!c) return null;
+            if (!c || stop.aborted) return null;
             page = await c.newPage();
-            const dl = page.waitForEvent('download', { timeout: timeoutMs }).catch(() => null);
+            const guarded = await guardRequests(c, page, guard);
+            const before = listDownloads();
+            const dl = page.waitForEvent('download', { timeout: 45e3 }).catch(() => null);
             // A download aborts the navigation ("Download is starting"), so goto failing is expected here.
-            const nav = page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }).then(() => 'page', () => 'aborted');
-            // A check that waves browsers through shows itself for a few seconds, then the download starts.
-            const settle = nav.then(r => r === 'page' ? new Promise(ok => setTimeout(() => ok('page'), 15000)) : dl);
-            const file = await Promise.race([dl, settle]);
-            if (!file || file === 'page') return { ok: false, html: await htmlOf(page) };
-            const failure = await file.failure();
-            if (failure) return { ok: false, html: '', error: failure };
-            await file.saveAs(dest);
-            return { ok: true, name: file.suggestedFilename(), bytes: fs.statSync(dest).size };
+            const nav = page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30e3 }).then(() => 'page', () => 'aborted');
+            let file = await Promise.race([dl, nav]);
+            if (file === 'page') {
+                const html = await htmlOf(page);
+                // A check for people: stop now. Waiting for it to wave the browser through would be a machine passing it.
+                const challenge = challengeOf(html);
+                if (challenge) return { ok: false, html, challenge };
+                // An ordinary page that starts its download by script or a refresh gets a few seconds.
+                file = await Promise.race([dl, sleep(5000).then(() => null)]);
+            } else if (file === 'aborted' && !guarded.refused) file = await Promise.race([dl, sleep(5000).then(() => null)]);
+            if (guarded.refused) {
+                if (file && file.cancel) await file.cancel().catch(() => {});
+                return { ok: false, html: '', error: 'That link points inside a private network' };
+            }
+            if (!file) return { ok: false, html: await htmlOf(page) };
+            if (stop.aborted) { await file.cancel().catch(() => {}); return null; }
+            keep = true;
+            return { file, page, before };
         } catch (e) { return { ok: false, html: '', error: String(e.message).split('\n')[0] }; }
-        finally { if (page) await page.close().catch(() => {}); }
-    }, null, timeoutMs + 60e3);
+        finally { stop.removeEventListener('abort', close); close(); }
+    }, { ok: false, html: '', error: 'The site did not start the download within a minute' }, { waitMs: Infinity, signal });
+    if (!started || !started.file) return started && { ...started, ...(signal && signal.aborted ? { cancelled: true, error: 'Cancelled' } : {}) };
+
+    // Saving, outside the queue. Counted in downloads, so the idle timer and a restart know it is running.
+    const { file, page, before } = started;
+    const ctrl = new AbortController();
+    const stopIt = () => ctrl.abort(signal.reason || new Error('Cancelled'));
+    if (signal) signal.addEventListener('abort', stopIt, { once: true });
+    downloads.add(ctrl);
+    let poll = null;
+    try {
+        let last = 0, lastAt = Date.now();
+        poll = setInterval(() => {
+            const n = sizeOfNew(before);
+            if (n > last) { last = n; lastAt = Date.now(); if (onProgress) onProgress(n); }
+            else if (Date.now() - lastAt > stallMs) ctrl.abort(new Error('The site stopped sending'));
+        }, 1000);
+        poll.unref();
+        const saving = file.saveAs(dest);
+        const outcome = await Promise.race([saving.then(() => 'saved', e => e), aborted(ctrl.signal).then(() => 'stopped')]);
+        if (outcome === 'stopped') {
+            await file.cancel().catch(() => {});
+            await saving.catch(() => {});
+            await fsp.rm(dest, { force: true });
+            const why = ctrl.signal.reason;
+            return { ok: false, html: '', cancelled: !!(signal && signal.aborted), error: (why && why.message) || 'Cancelled' };
+        }
+        const failure = outcome instanceof Error ? outcome.message : await file.failure();
+        if (failure) { await fsp.rm(dest, { force: true }); return { ok: false, html: '', error: String(failure).split('\n')[0] }; }
+        return { ok: true, name: file.suggestedFilename(), bytes: fs.statSync(dest).size };
+    } catch (e) {
+        await fsp.rm(dest, { force: true }).catch(() => {});
+        return { ok: false, html: '', error: String(e.message).split('\n')[0] };
+    } finally {
+        clearInterval(poll);
+        downloads.delete(ctrl);
+        if (signal) signal.removeEventListener('abort', stopIt);
+        await page.close().catch(() => {});
+        armIdle();
+    }
 }
 
 // ── Remote verification ─────────────────────────────────────────────────────
@@ -200,7 +344,7 @@ export function startVerification(url, { phone = false } = {}) {
             page.on('close', () => { if (verify && verify.page === page) { clearTimeout(verify.timer); verify = null; } });
             return { ok: true };
         } catch (e) { return { ok: false, reason: 'Could not start the browser: ' + String(e.message).split('\n')[0].slice(0, 120) }; }
-    }, { ok: false, reason: 'The background browser is busy or stuck. Try again, or restart it in the admin panel, under System.' });
+    }, { ok: false, reason: 'The background browser is busy or stuck. Try again, or restart it in the admin panel, under System.' }, { waitMs: 90e3 });
 }
 
 // Current HTML of the verification page, so the caller can tell whether the check has been passed.
@@ -276,7 +420,9 @@ export function stopVerification() {
 }
 
 // Admin panel > System > Advanced > Background browser > Restart.
+// Files being saved stop with a reason their jobs show.
 export async function restartBrowser() {
+    for (const d of downloads) d.abort(new Error('The background browser was restarted'));
     stopVerification();
     if (ctx) await ctx.close().catch(() => {});
     ctx = null;

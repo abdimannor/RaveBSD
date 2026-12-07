@@ -30,6 +30,7 @@ import { vpn, checkVpn, switchExit, vpnBlocks, onVpnChange } from './vpn.js';
 import { zipFolder, zipSize } from './zip.js';
 import { refreshSlum, slumSummary } from './slum.js';
 import { fetchPublic, readCapped } from './netguard.js';
+import { annasQuota } from './annas.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const RENAME_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'rename.js');
@@ -41,7 +42,8 @@ const BUILD = (process.env.BUILD_ID || '').slice(0, 7);
 setProfileDir(DATA);
 
 // ── Wiring settings into the search core ─────────────────────────────────────
-const SECRET_FIELDS = { annas: ['cookie', 'ua', 'mirror'], zlib: ['email', 'password', 'domain'], mobilism: ['username', 'password'] };
+// annas.key: an Anna's Archive member's secret key, for its fast download API (src/annas.js).
+const SECRET_FIELDS = { annas: ['cookie', 'ua', 'mirror', 'key'], zlib: ['email', 'password', 'domain'], mobilism: ['username', 'password'] };
 const ENV_CREDS = {
     zlib: { email: process.env.ZLIB_EMAIL, password: process.env.ZLIB_PASSWORD, domain: process.env.ZLIB_DOMAIN },
     mobilism: { username: process.env.MOBILISM_USER, password: process.env.MOBILISM_PASS },
@@ -101,7 +103,8 @@ async function libraryStatus() {
     });
     return {
         list,
-        annas: { needsVerify: annas.needsVerify, browser: annas.browser, cookie: annas.configured, expired: annas.expired, mirror: (c.annas && c.annas.mirror) || '' },
+        annas: { needsVerify: annas.needsVerify, browser: annas.browser, cookie: annas.configured, expired: annas.expired, mirror: (c.annas && c.annas.mirror) || '',
+            fast: annasQuota(c.annas && c.annas.key) },
         zlib: { login: zlibLogin, email: (c.zlib && c.zlib.email) || '', error: zlib.error || '', needsVerify: zlib.needsVerify },
         mobilism: { login: mobLogin, username: (c.mobilism && c.mobilism.username) || '', error: mob.error || '' },
     };
@@ -336,14 +339,17 @@ async function api(req, res, url, me) {
     if (p === '/api/keys' && m === 'POST') { const b = await json(req); return send(res, 200, auth.makeApiKey(b.label)); }
     if (p.startsWith('/api/keys/') && m === 'DELETE') { auth.revokeApiKey(p.slice(10)); return send(res, 200, { ok: true }); }
 
-    // Per-source logins. Blank fields keep their stored value, null removes the login.
+    // Per-source logins. Blank fields keep their stored value, a field set to null is removed, null removes the login.
     if (p === '/api/creds' && m === 'POST') {
         const b = await json(req);
         for (const src of Object.keys(SECRET_FIELDS)) {
             if (!(src in b)) continue;
             if (b[src] === null) { delete settings.credentials[src]; continue; }
             const next = { ...(settings.credentials[src] || {}) };
-            for (const f of SECRET_FIELDS[src]) if (typeof b[src][f] === 'string' && b[src][f].trim()) next[f] = b[src][f].trim().slice(0, 8000);
+            for (const f of SECRET_FIELDS[src]) {
+                if (b[src][f] === null) delete next[f];
+                else if (typeof b[src][f] === 'string' && b[src][f].trim()) next[f] = b[src][f].trim().slice(0, 8000);
+            }
             settings.credentials[src] = next;
         }
         saveSettings(); applyCreds();
