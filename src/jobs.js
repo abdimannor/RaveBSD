@@ -13,12 +13,13 @@ import crypto from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import { DATA, settings, readJson, writeJson, setAside, cannotRead, countDownload, countSaved } from './config.js';
 import { applyTemplate, singleFileAudiobook, numberedPath, tidyName, safeSegment } from './rename.js';
-import { getResult, resolveOne, zlibFileLink, freshLibgenLink, currentUA, RESOLVABLE } from './sources.js';
+import { getResult, resolveOne, zlibFileLink, freshLibgenLink, currentUA, RESOLVABLE, creds, sourceHealth } from './sources.js';
 import * as qbit from './qbit.js';
 import { vpnBlocks } from './vpn.js';
 import { listFiles, extractZip } from './zip.js';
 import { fetchPublic, readCapped, assertPublicUrl } from './netguard.js';
 import { browserAvailable, browserDownload } from './browser.js';
+import { fastDownloadLink, annasUsable, annasQuota, redact, SERVERS as ANNAS_SERVERS } from './annas.js';
 
 export const events = new EventEmitter();
 events.setMaxListeners(200);
@@ -41,6 +42,9 @@ for (const j of shelf.jobs) delete j.ctrl;
 const save = () => writeJson(SHELF_FILE, shelf);
 
 const dirFor = kind => path.resolve(kind === 'audiobook' ? settings.shelves.audioDir : settings.shelves.ebookDir);
+// What a direct download had saved before a restart is of no use. The temp folders only ever hold direct
+// downloads, and none is running yet, so they go whole.
+for (const k of ['ebook', 'audiobook']) { try { fs.rmSync(path.join(dirFor(k), '.incoming'), { recursive: true, force: true }); } catch (e) { /* not there */ } }
 const templateFor = kind => (kind === 'audiobook' ? settings.shelves.audioTemplate : settings.shelves.ebookTemplate);
 const key = (kind, title, author) => [kind, title, author].map(s => tidyName(s).toLowerCase()).join('|');
 const bookOf = r => ({ author: r.author, title: r.title, year: r.year, series: r.series, narrator: r.narrator, ext: r.format });
@@ -93,13 +97,25 @@ function attach(item, vid) {
 }
 
 // ── Results: what the page needs to know about each search result ────────────
+// LibGen and Anna's results carry the file's md5, which is enough to download it: from any LibGen mirror, or
+// from Anna's fast servers with the owner's member key.
+const MD5_SOURCES = new Set(['Library Genesis', "Anna's Archive"]);
+const annasKey = () => (creds.annas && creds.annas.key) || '';
+// LibGen counts as failing for a while after a download found no mirror sending the file (its placeholder page,
+// say), and while its last search did not answer. With a key, Anna's then goes first.
+let libgenBadUntil = 0;
+const LIBGEN_BAD_MS = 15 * 60e3;
+const libgenFailing = () => Date.now() < libgenBadUntil || ['blocked', 'unavailable'].includes((sourceHealth.libgen || {}).status);
+
 const onShelfKeys = () => new Set(shelf.items.filter(i => !i.removedAt && !i.moved).map(i => key(i.kind, i.title, i.author)));
 let shelfKeys = onShelfKeys();
 export function decorateResult(r) {
     r.kind = r._mode === 'audiobooks' ? 'audiobook' : 'ebook';
     // AudiobookBay results are always magnets. Their links are read from the post only when used (download,
     // copy, torrent file): reading every post per search got this server's address refused by the site.
-    r.linkType = r.magnet || r.source === 'AudiobookBay' ? 'magnet' : r.directUrl ? 'direct' : RESOLVABLE.has(r.source) && !r._resolved ? 'pending' : 'page';
+    // A LibGen or Anna's result whose link lookup failed still downloads by its md5, when something can deliver it.
+    r.linkType = r.magnet || r.source === 'AudiobookBay' ? 'magnet' : r.directUrl ? 'direct' : RESOLVABLE.has(r.source) && !r._resolved ? 'pending'
+        : r.md5 && MD5_SOURCES.has(r.source) && (annasKey() || !libgenFailing()) ? 'direct' : 'page';
     return Object.assign(r, liveMarks(null, r));
 }
 // What changes after a search is cached (server.js puts it right on every answer): whether the book is on the
@@ -171,6 +187,9 @@ export async function startDownload(resultId, clientId, me) {
     } else if (r.directUrl) {
         job.how = 'direct'; job.link = r.directUrl;
         if (/\/get\.php\?md5=/.test(r.directUrl) && r.md5) job.md5 = String(r.md5).toLowerCase();
+    } else if (r.md5 && MD5_SOURCES.has(r.source)) {
+        // The link lookup failed, but the md5 is enough: runDirect asks the mirrors again (and Anna's, with a key).
+        job.how = 'direct'; job.link = ''; job.md5 = String(r.md5).toLowerCase();
     } else throw new Error('This one has no file link. Open the source page instead.');
     // Z-Library files come through the owner's account and count against its daily limit.
     if (visitor && job.link.startsWith('/dl/zlib')) throw new Error('Z-Library downloads here are for the owner. Open the source page instead.');
@@ -215,7 +234,7 @@ async function drop(j) {
 
 function fail(j, msg) {
     if (!shelf.jobs.includes(j)) return; // already cancelled or forgotten: nobody to tell
-    j.state = 'failed'; j.error = msg; delete j.ctrl;
+    j.state = 'failed'; j.error = redact(msg); delete j.ctrl;
     if (j.part) fs.rm(j.part, { force: true }, () => {});
     save(); announceJobs();
     emit('failed', { job: pub(j), owners: j.owners || [] });
@@ -253,20 +272,33 @@ const filenameFrom = (res, url) => {
 // and point at its file servers, which answer a plain fetch.
 const isZlibGuestLink = url => { try { const u = new URL(url); return /^\/dl\//.test(u.pathname) && /(^|\.)(z-library\.sk|1lib\.sk|z-lib\.gd|z-lib\.gl|libb\.la|zlib\.li|z-library\.[a-z]+|z-lib\.[a-z]+)$/i.test(u.hostname); } catch (e) { return false; } };
 
-// Fetches a file through the background browser (see browserDownload) into the job's temp file. Says what the
-// site showed instead when no file came.
-async function fetchViaBrowser(j, url, incoming) {
+// Fetches a file through the background browser (see browserDownload) into the job's temp file, with progress;
+// cancelling the job stops it. Says what the site showed instead when no file came.
+async function fetchViaBrowser(j, url, incoming, signal) {
     await assertPublicUrl(url);
     await fsp.mkdir(incoming, { recursive: true });
     j.part = path.join(incoming, j.id + '.part');
     j.via = 'browser'; announceJobs();
-    const r = await browserDownload(url, j.part);
-    if (!shelf.jobs.includes(j)) return; // cancelled meanwhile
+    let lastBytes = 0, lastT = Date.now();
+    const onProgress = n => {
+        const now = Date.now();
+        j.speed = Math.round((n - lastBytes) / Math.max(0.5, (now - lastT) / 1000)); lastBytes = n; lastT = now;
+        j.bytes = n; j.progress = j.total ? Math.min(0.99, n / j.total) : 0;
+        announceJobsSoon();
+    };
+    const r = await browserDownload(url, j.part, { signal, onProgress });
+    if (!shelf.jobs.includes(j)) { await fsp.rm(j.part, { force: true }); throw new Error('Cancelled'); }
     if (!r) throw new Error('The background browser is not available, so this site cannot be downloaded from here');
     if (!r.ok) {
+        if (r.cancelled) throw new Error(r.error || 'Cancelled');
         const html = r.html || '';
-        if (/DiamWall|ddg-captcha|ddos-guard/i.test(html)) throw new Error('The site wants proof you are a person. Pass its check once in the admin panel, under Libraries, then retry.');
-        if (/z-?lib/i.test(url) && /login|sign ?in|log ?in|registration/i.test(html)) throw new Error('Z-Library wants a login for this download. Add a free account in the admin panel, under Libraries, then retry.');
+        const zlib = /z-?lib/i.test(url);
+        // RaveBSD never waits for such a check to wave its browser through: a person passes it, in the Verify view.
+        if (r.challenge || /DiamWall|ddg-captcha|ddos-guard/i.test(html)) {
+            throw new Error(`The site wants proof you are a person${r.challenge ? ` (${r.challenge})` : ''}, and RaveBSD does not pass that for you. `
+                + (zlib ? 'Pass it yourself once in the Verify view (admin panel, under Libraries), then retry.' : 'Open its page instead.'));
+        }
+        if (zlib && /login|sign ?in|log ?in|registration/i.test(html)) throw new Error('Z-Library wants a login for this download. Add a free account in the admin panel, under Libraries, then retry.');
         if (/limit/i.test(html)) throw new Error('The site says its daily download limit is reached. Try again tomorrow, or open its page.');
         throw new Error(r.error ? 'Browser download failed: ' + r.error.slice(0, 120) : 'The site sent a page instead of the file. Open its page instead.');
     }
@@ -274,6 +306,127 @@ async function fetchViaBrowser(j, url, incoming) {
     j.originalName = path.basename(String(r.name || '').replace(/\\/g, '/'));
     const ext = (j.originalName.match(/\.([a-z0-9]{2,5})$/i) || [])[1];
     if (ext && !/^(php|html?|aspx?)$/i.test(ext)) j.format = ext.toLowerCase();
+}
+
+// ── Downloads by md5 (LibGen, Anna's Archive) ────────────────────────────────
+// LibGen sends some networks its web server's "Welcome to nginx!" page in place of everything (seen 2026-12-07:
+// 638 bytes from every mirror). That is a refusal, not an outage a retry fixes.
+export const isPlaceholder = text => String(text).length < 2048 && /<title>Welcome to nginx!<\/title>/i.test(String(text));
+// What an answer was, when it is not the file: '' when it is. A LibGen key that expired sends its ads.php page
+// back with a 200.
+export async function notTheFile(res) {
+    let where = '';
+    try { where = new URL(res.url).pathname; } catch (e) { /* no address */ }
+    const page = /text\/html/i.test(res.headers.get('content-type') || '');
+    if (res.ok && !page && !/\/ads\.php$/.test(where)) return '';
+    let text = '';
+    try { text = (await readCapped(res, 64e3)).toString('utf8'); } catch (e) { /* too big to be the placeholder */ }
+    if (isPlaceholder(text)) return 'placeholder';
+    if (!res.ok) return res.status >= 500 ? 'overloaded' : res.status === 404 || res.status === 410 ? 'gone' : 'refused';
+    return /\/ads\.php$/.test(where) ? 'expired' : 'page';
+}
+// What to tell the user, most telling first.
+const WHY_LIBGEN = {
+    placeholder: 'LibGen sends this network a placeholder page instead of the file',
+    overloaded: 'LibGen is overloaded right now. Try again in a few minutes',
+    expired: "LibGen's download link expired and no mirror gave a new one",
+    gone: 'LibGen no longer has this file',
+    refused: 'LibGen refused the download',
+    page: 'LibGen sent a page instead of the file',
+    network: 'Could not reach LibGen',
+    nolink: 'No LibGen mirror gave a link for this file',
+};
+export function md5Failure(libgen, annasWhy, { hint = false } = {}) {
+    const top = Object.keys(WHY_LIBGEN).find(w => libgen.includes(w));
+    let msg = [top && WHY_LIBGEN[top], annasWhy].filter(Boolean).join('. ');
+    // The way round a network LibGen will not serve: Anna's own API, with the owner's member key.
+    if (top === 'placeholder' && hint) msg += ". An Anna's Archive member key (admin panel, under Libraries) can fetch the same file";
+    return (msg || 'Download failed') + '.';
+}
+
+// LibGen's link lookup gives no reason when it finds nothing; one look at the mirror the search used tells a
+// placeholder apart from a file LibGen simply has no link for.
+async function probeLibgen(j, signal) {
+    let origin = '';
+    for (const u of [j.pageUrl, j.link]) { try { const x = new URL(u); if (/(^|\.)libgen\.[a-z]+$/i.test(x.hostname)) { origin = x.origin; break; } } catch (e) { /* not a link */ } }
+    if (!origin) return 'nolink';
+    try {
+        const res = await fetchPublic(`${origin}/ads.php?md5=${j.md5}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(10e3)]), headers: { 'User-Agent': currentUA() } });
+        return isPlaceholder((await readCapped(res, 64e3)).toString('utf8')) ? 'placeholder' : 'nolink';
+    } catch (e) {
+        if (signal.aborted) throw signal.reason || e;
+        return 'network';
+    }
+}
+
+// An md5 job can come from any LibGen mirror or, with the owner's member key, Anna's fast servers. Each is tried
+// until one sends the file itself; anything else (no answer, an error status, a page instead of the file, an
+// expired key, LibGen's placeholder) moves on to the next. LibGen goes first, as Anna's fast downloads are
+// counted per day, unless LibGen is failing. Answers { res, url }, or throws saying why nothing worked.
+async function openByMd5(j, signal, stall) {
+    const headers = { 'User-Agent': currentUA(), Accept: '*/*' };
+    const libgen = [];
+    const attempt = async (url, notes) => {
+        try {
+            const res = await fetchPublic(url, { signal, headers });
+            stall();
+            const bad = await notTheFile(res);
+            if (!bad) return res;
+            if (res.body) res.body.cancel().catch(() => {});
+            notes.push(bad);
+        } catch (e) {
+            if (signal.aborted) throw signal.reason || e;
+            notes.push('network');
+        }
+        return null;
+    };
+
+    // Visitors' downloads (public mode) never spend the owner's key.
+    const key = j.owner && j.owner.type === 'visitor' ? '' : annasKey();
+    let annasTried = false, annasWhy = '';
+    const viaAnnas = async () => {
+        annasTried = true;
+        if (!annasUsable(key, j.md5)) { annasWhy = annasQuota(key).error || "Anna's Archive: no fast downloads left today"; return null; }
+        const notes = [];
+        for (let server = 0; server < ANNAS_SERVERS; server++) {
+            const link = await fastDownloadLink(j.md5, key, server, { signal, preferred: (creds.annas && creds.annas.mirror) || '' });
+            stall();
+            if (!link.url) { annasWhy = link.error; break; }
+            j.via = 'annas'; announceJobs();
+            const res = await attempt(link.url, notes);
+            if (res) return { res, url: link.url };
+            annasWhy = notes.includes('network') ? "Could not reach Anna's fast servers" : "Anna's fast servers did not send the file";
+        }
+        j.via = '';
+        return null;
+    };
+    if (key && libgenFailing()) { const got = await viaAnnas(); if (got) return got; }
+
+    // LibGen: a fresh link (keys expire), then another mirror's after each failure.
+    let url = (await freshLibgenLink(j.md5)) || (/^https?:\/\//i.test(j.link) ? j.link : '');
+    stall();
+    if (!url) libgen.push(await probeLibgen(j, signal));
+    const failed = [];
+    let rounds = 0;
+    while (url) {
+        const res = await attempt(url, libgen);
+        if (res) { libgenBadUntil = 0; return { res, url }; }
+        try { failed.push(new URL(url).origin); } catch (e) { /* not a link */ }
+        url = await freshLibgenLink(j.md5, failed);
+        stall();
+        // When LibGen's database is overloaded every mirror fails at once: wait, then go round again (unless
+        // Anna's is there to ask).
+        if (!url && rounds < 2 && libgen.every(w => w === 'overloaded') && !(key && !annasTried && annasUsable(key, j.md5))) {
+            await new Promise(ok => setTimeout(ok, ++rounds * 8000));
+            if (signal.aborted) throw signal.reason || new Error('Cancelled');
+            stall(); failed.length = 0;
+            url = await freshLibgenLink(j.md5);
+        }
+    }
+    // No mirror sends files to this network: Anna's goes first for a while.
+    if (libgen.length && libgen.every(w => w === 'placeholder' || w === 'network')) libgenBadUntil = Date.now() + LIBGEN_BAD_MS;
+    if (key && !annasTried) { const got = await viaAnnas(); if (got) return got; }
+    throw new Error(md5Failure(libgen, annasWhy, { hint: !key && !!(j.owner && j.owner.type === 'admin') }));
 }
 
 async function runDirect(j) {
@@ -289,33 +442,19 @@ async function runDirect(j) {
     const incoming = path.join(dir, '.incoming');
     let out = null;
     try {
-        let url = j.link;
-        if (j.md5) url = (await freshLibgenLink(j.md5)) || url;
-        // Z-Library's account links are made on demand and count against the daily limit.
-        if (url.startsWith('/dl/zlib')) { const u = new URL(url, 'http://x'); url = await zlibFileLink(u.searchParams.get('id') || '', u.searchParams.get('hash') || ''); }
-        if (!/^https?:\/\//i.test(url)) throw new Error('Not a web link');
-        // Z-Library's guest /dl/ links always sit behind its bot check, so they go straight to the browser.
-        const viaBrowser = isZlibGuestLink(url) && await browserAvailable();
+        let res = null, url = j.link;
         stall();
-        let res = null; const failed = []; let rounds = 0;
-        while (!viaBrowser) {
-            try { res = await fetchPublic(url, { signal: ctrl.signal, headers: { 'User-Agent': currentUA(), Accept: '*/*' } }); }
-            catch (e) { if (/kept redirecting/.test(e.message) && await browserAvailable()) { res = null; break; } throw e; }
-            stall();
-            if (res.status < 500 || !j.md5) break;
-            if (res.body) res.body.cancel().catch(() => {});
-            // A LibGen mirror erroring: another mirror's link to the same file usually works.
-            failed.push(new URL(url).origin);
-            let next = await freshLibgenLink(j.md5, failed);
-            // When LibGen's database is overloaded every mirror fails at once: wait, then go round again.
-            if (!next && rounds < 2) {
-                await new Promise(ok => setTimeout(ok, ++rounds * 8000));
-                if (ctrl.signal.aborted) throw ctrl.signal.reason || new Error('Cancelled');
-                stall(); failed.length = 0;
-                next = await freshLibgenLink(j.md5);
+        if (j.md5) ({ res, url } = await openByMd5(j, ctrl.signal, stall));
+        else {
+            // Z-Library's account links are made on demand and count against the daily limit.
+            if (url.startsWith('/dl/zlib')) { const u = new URL(url, 'http://x'); url = await zlibFileLink(u.searchParams.get('id') || '', u.searchParams.get('hash') || ''); }
+            if (!/^https?:\/\//i.test(url)) throw new Error('Not a web link');
+            // Z-Library's guest /dl/ links always sit behind its bot check, so they go straight to the browser.
+            if (!(isZlibGuestLink(url) && await browserAvailable())) {
+                try { res = await fetchPublic(url, { signal: ctrl.signal, headers: { 'User-Agent': currentUA(), Accept: '*/*' } }); }
+                catch (e) { if (!(/kept redirecting/.test(e.message) && await browserAvailable())) throw e; }
+                stall();
             }
-            if (!next) break;
-            url = next;
         }
         // A visitor's download stops at their space limit, sizes the site did not say up front included.
         const vid = j.owner && j.owner.type === 'visitor' && (j.owners || [])[0];
@@ -324,12 +463,14 @@ async function runDirect(j) {
             // The site loops on a bot check (Z-Library's guest links): the background browser carries a check the user
             // passed in the admin panel, so the file comes through it instead.
             clearTimeout(idle);
-            await fetchViaBrowser(j, url, incoming);
+            await fetchViaBrowser(j, url, incoming, ctrl.signal);
             if (j.bytes > room) throw new Error(`That went over your space here (${mb(quota())} each)`);
         } else {
-            if (!res.ok && j.md5 && res.status >= 500) throw new Error('LibGen is overloaded right now. Try again in a few minutes.');
-            if (!res.ok) throw new Error(res.status === 404 || res.status === 410 ? 'Stale link' : 'The site answered ' + res.status);
-            if (/text\/html/i.test(res.headers.get('content-type') || '')) throw new Error('Stale link: the site sent a page instead of the file');
+            if (!res.ok || /text\/html/i.test(res.headers.get('content-type') || '')) {
+                if (res.body) res.body.cancel().catch(() => {});
+                if (!res.ok) throw new Error(res.status === 404 || res.status === 410 ? 'Stale link' : 'The site answered ' + res.status);
+                throw new Error('Stale link: the site sent a page instead of the file');
+            }
             j.total = Number(res.headers.get('content-length')) || j.total || 0;
             const original = filenameFrom(res, res.url || url);
             j.originalName = original;
