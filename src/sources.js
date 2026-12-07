@@ -29,6 +29,8 @@
 
 import { browserGet, browserFetch, browserAvailable, verifyWindowOpen } from './browser.js';
 import { slumOrder } from './slum.js';
+import { LANGS, langOf } from './lang.js';
+import { stripHtml } from './entities.js';
 
 const CORS = {
     'Access-Control-Allow-Origin':  '*',
@@ -227,19 +229,8 @@ export async function withEdgeCache(keyUrl, ctx, ttlSec, produce) {
     return res;
 }
 
-function strip(s) {
-    return (s || '')
-        .replace(/<[^>]+>/g, '')
-        .replace(/&amp;/g,  '&')
-        .replace(/&lt;/g,   '<')
-        .replace(/&gt;/g,   '>')
-        .replace(/&#39;/g,  "'")
-        .replace(/&quot;/g, '"')
-        .replace(/&nbsp;/g, ' ')
-        .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n))
-        .replace(/\s+/g, ' ')
-        .trim();
-}
+// Tags out, entities decoded (src/entities.js), whitespace collapsed.
+const strip = s => stripHtml(s);
 
 // Turns a number and unit (KB, MB, GB, or k, m, g) into bytes. LibGen, Anna's and AudiobookBay each write
 // the unit a little differently. Unknown units are treated as KB.
@@ -1700,9 +1691,7 @@ const keepResult = (r, o) =>
     && (!o.yearFrom || !(parseInt(r.year) > 0) || (parseInt(r.year) >= o.yearFrom && parseInt(r.year) <= o.yearTo))
     && (!o.lang || !r.language || langOf(r.language) === langOf(o.lang));
 // Sources say a language as "English", "en" or "eng"; all of them mean the same here.
-export const LANGS = { en: 'english|eng', es: 'spanish|spa|español|espanol', fr: 'french|fra|fre|français|francais', de: 'german|deu|ger|deutsch',
-    it: 'italian|ita|italiano', pt: 'portuguese|por|português|portugues', ru: 'russian|rus|русский', ja: 'japanese|jpn|日本語', zh: 'chinese|zho|chi|中文', nl: 'dutch|nld|dut', pl: 'polish|pol' };
-export const langOf = l => { const s = String(l).trim().toLowerCase(); for (const [k, v] of Object.entries(LANGS)) if (s === k || s.startsWith(k + '-') || v.split('|').includes(s)) return k; return s; };
+export { LANGS, langOf };
 
 export function parseOpts(url) {
     const list = k => (url.searchParams.get(k) || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);

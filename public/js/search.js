@@ -143,7 +143,7 @@ function advPanel(phone) {
         <button type="button" class="fchip" data-act="chip" data-any aria-pressed="${!(a.formats || []).length}">Any</button>
         ${FORMATS[m].map(f => `<button type="button" class="fchip" data-act="chip" data-v="${f}" aria-pressed="${(a.formats || []).includes(f)}">${f.toUpperCase()}</button>`).join('')}</div>`;
     // Every language the server's filter knows (LANGS in src/sources.js; npm test checks the two match).
-    const langs = ['Any language', 'English', 'Spanish', 'French', 'German', 'Italian', 'Portuguese', 'Russian', 'Japanese', 'Chinese', 'Dutch', 'Polish'];
+    const langs = ['Any language', 'English', 'Swedish', 'Norwegian', 'Danish', 'Finnish', 'Icelandic', 'Spanish', 'French', 'German', 'Italian', 'Portuguese', 'Russian', 'Japanese', 'Chinese', 'Dutch', 'Polish', 'Arabic', 'Somali'];
     return `<div class="adv${phone ? ' sheet' : ''}" id="adv" role="${phone ? 'dialog' : 'region'}" aria-label="Advanced search" hidden>
         <div class="adv-head"><span class="adv-t">Advanced search</span>${phone ? `<button type="button" class="adv-x" data-act="adv" aria-label="Close advanced search">${icon('x', 20, 2.4)}</button>` : '<span class="adv-s">Fill in what you know. Empty boxes are ignored.</span>'}</div>
         <div class="adv-body">
