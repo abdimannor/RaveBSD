@@ -16,9 +16,9 @@ const opds = await import('../src/opds.js');
 // Tags nest and close, attributes are quoted and not repeated, every & starts an entity, there is one root, no
 // character XML 1.0 forbids, and every prefix used is declared on the root.
 function wellFormed(text, what) {
-    assert.ok(!/[^\t\n\r\x20-퟿-�\u{10000}-\u{10FFFF}]/u.test(text), what + ': a character XML cannot hold');
+    assert.ok(!/[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u.test(text), what + ': a character XML cannot hold');
     const entity = /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/;
-    let body = text.replace(/^﻿?<\?xml[^?]*\?>/, '');
+    let body = text.replace(/^\uFEFF?<\?xml[^?]*\?>/, '');
     const stack = [], prefixes = new Set();
     let roots = 0, rootAttrs = '';
     for (const [tok] of body.matchAll(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<[^>]*>|[^<]+/g)) {
@@ -68,7 +68,7 @@ const feedLinks = feed => [...feed.replace(/<entry>[\s\S]*?<\/entry>/g, '').matc
 // ── Part 1: helpers ──────────────────────────────────────────────────────────
 {
     assert.equal(opds.xml('Tom & Jerry <3 "quotes" \'n\''), 'Tom &amp; Jerry &lt;3 &quot;quotes&quot; &apos;n&apos;');
-    assert.equal(opds.xml('bad\u0001\u000bchars￾here'), 'badcharshere', 'characters XML cannot hold are dropped');
+    assert.equal(opds.xml('bad\u0001\u000bchars\uFFFEhere'), 'badcharshere', 'characters XML cannot hold are dropped');
     assert.equal(opds.xml('Gösta Berlings saga 😀'), 'Gösta Berlings saga 😀', 'other text passes as it is');
     const types = { epub: 'application/epub+zip', pdf: 'application/pdf', mobi: 'application/x-mobipocket-ebook', azw3: 'application/vnd.amazon.mobi8-ebook',
         fb2: 'application/x-fictionbook+xml', cbz: 'application/vnd.comicbook+zip', txt: 'text/plain', m4b: 'audio/mp4', mp3: 'audio/mpeg' };
@@ -109,7 +109,7 @@ function fakeShelf(dir) {
     const ids = {
         dune: put(books, 'Frank Herbert/Dune (1965).epub', 'epub!', { title: 'Dune & <Sons>', author: 'Frank Herbert', format: 'epub', year: 1965, language: 'English', isbn: '978-0-441-17271-9' }),
         messiah: put(books, 'Frank Herbert/Messiah.pdf', 'pdf!', { title: 'Dune Messiah', author: 'Herbert, Frank', format: 'pdf', language: 'klingon' }),
-        gosta: put(books, 'Selma Lagerlöf/Gösta Berlings saga.mobi', 'mobi!', { title: 'Gösta Berlings saga', author: 'Selma Lagerlöf', format: 'mobi', language: 'swedish' }),
+        gosta: put(books, 'Selma Lagerlöf/Gösta Berlings saga.mobi', 'mobi!', { title: 'Gösta Berlings saga', author: 'Selma Lagerlöf', format: 'mobi', language: 'swedish', isbn: '9789100000000' }),
         azw3: put(books, 'K/K.azw3', 'a', { title: 'Kindle Book', author: 'K', format: 'azw3' }),
         fb2: put(books, 'F/F.fb2', 'f', { title: 'Fiction Book\u0001', author: 'F', format: 'fb2' }),
         cbz: put(books, 'C/C.cbz', 'c', { title: 'Comic', author: 'C', format: 'cbz' }),
@@ -232,6 +232,7 @@ const NAV = 'application/atom+xml;profile=opds-catalog;kind=navigation', ACQ = '
         assert.match(all[s.ids.dune].raw, /<dc:identifier>urn:isbn:9780441172719<\/dc:identifier>/);
         assert.match(all[s.ids.gosta].raw, /<dc:language>sv<\/dc:language>/);
         assert.ok(!/dc:language/.test(all[s.ids.messiah].raw), 'klingon is not a language code here');
+        assert.ok(!/dc:identifier/.test(all[s.ids.gosta].raw), 'an ISBN with a wrong check digit is left out');
 
         // Covers: only a JPEG or PNG already on the shelf, by its bytes.
         const img = id => all[id].links.find(l => l.rel === 'http://opds-spec.org/image');
@@ -307,6 +308,19 @@ const NAV = 'application/atom+xml;profile=opds-catalog;kind=navigation', ACQ = '
         assert.equal((await s.post(`/api/users/${kid.id}/password`, { password: 'password2' }, s.admin)).status, 200);
         assert.equal((await s.get('/opds', { user: KID })).status, 401, 'the old password stops working');
         assert.equal((await s.get('/opds', { user: ['kid', 'password2'] })).status, 200);
+        // "Sign out everywhere" ends sessions, not a password: an app that holds the password carries on.
+        assert.equal((await s.post('/api/sessions/end', {}, s.admin)).status, 200);
+        assert.equal((await s.get('/opds', { user: ['kid', 'password2'] })).status, 200);
+        s.admin = (await s.post('/api/login', { username: 'boss', password: 'secret123' })).cookie;
+        // A remembered sign-in still follows the mode: outside friends and family a user account is no account.
+        assert.equal((await s.post('/api/mode', { mode: 'private' }, s.admin)).status, 200);
+        assert.equal((await s.get('/opds', { user: ['kid', 'password2'] })).status, 403, 'not in private mode');
+        assert.equal((await s.post('/api/mode', { mode: 'family' }, s.admin)).status, 200);
+        assert.equal((await s.get('/opds', { user: ['kid', 'password2'] })).status, 200);
+        // A removed account ends it at once.
+        const del = await fetch(`${s.base}/api/users/${kid.id}`, { method: 'DELETE', headers: { Cookie: s.admin, Origin: s.base } });
+        assert.equal(del.status, 200);
+        assert.equal((await s.get('/opds', { user: ['kid', 'password2'] })).status, 401, 'a removed account');
 
         // Saving switched off: the catalog still browses, with no download links, and says why.
         assert.equal((await s.post('/api/settings', { saving: { allow: false } }, s.admin)).status, 200);

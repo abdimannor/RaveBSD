@@ -23,6 +23,7 @@ import { settings, accessMode } from './config.js';
 import * as auth from './auth.js';
 import { primaryAuthor, tidyName } from './rename.js';
 import { langOf } from './lang.js';
+import { isbnOf } from './sources.js';
 import { zipSize } from './zip.js';
 
 export const OPDS_PATH = /^\/opds(\/|$)/;
@@ -139,7 +140,8 @@ function entryXml(i, f, saving) {
     const label = f && f.isDir ? `${fmt || 'Audio'} tracks (ZIP)` : fmt || 'Download';
     // Language and ISBN only when they are well formed: a reading app shows them, and a stray name is worse than none.
     const lang = /^[a-z]{2,3}$/.test(langOf(i.language)) ? langOf(i.language) : '';
-    const isbn = String(i.isbn || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+    // isbnOf checks the check digit too, so a stray 10 or 13 digit number is not passed off as the book's ISBN.
+    const isbn = isbnOf(i.isbn);
     const about = [String(i.format || '').toUpperCase(), i.kind === 'audiobook' ? 'audiobook' : '', i.series ? 'Series: ' + i.series : '',
         i.narrator ? 'Narrated by ' + i.narrator : '', i.year ? String(i.year) : ''].filter(Boolean).join(' · ');
     return `<entry>
@@ -147,7 +149,7 @@ function entryXml(i, f, saving) {
 <id>urn:ravebsd:${xml(i.id)}</id>
 <updated>${iso(i.addedAt)}</updated>
 ${author.map(a => `<author><name>${xml(a)}</name></author>`).join('\n')}
-${lang ? `<dc:language>${xml(lang)}</dc:language>\n` : ''}${/^(\d{9}[\dX]|\d{13})$/.test(isbn) ? `<dc:identifier>urn:isbn:${isbn}</dc:identifier>\n` : ''}${/^\d{4}$/.test(String(i.year || '')) ? `<dc:issued>${xml(i.year)}</dc:issued>\n` : ''}<content type="text">${xml(about)}</content>
+${lang ? `<dc:language>${xml(lang)}</dc:language>\n` : ''}${isbn ? `<dc:identifier>urn:isbn:${isbn}</dc:identifier>\n` : ''}${/^\d{4}$/.test(String(i.year || '')) ? `<dc:issued>${xml(i.year)}</dc:issued>\n` : ''}<content type="text">${xml(about)}</content>
 ${cover ? `<link rel="http://opds-spec.org/image" href="/opds/cover/${xml(i.id)}" type="${cover.type}"/>
 <link rel="http://opds-spec.org/image/thumbnail" href="/opds/cover/${xml(i.id)}" type="${cover.type}"/>\n` : ''}${f && saving ? `<link rel="${REL_ACQ}" href="/files/${xml(i.id)}" type="${mime}"${size ? ` length="${Number(size) || 0}"` : ''} title="${xml(label)}"/>\n` : ''}</entry>`;
 }
