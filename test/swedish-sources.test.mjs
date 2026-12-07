@@ -122,6 +122,10 @@ function fakeFetch(...answers) {
     assert.equal(student.genre, 'Studentuppsats');
     assert.equal(doctoral.genre, 'Doktorsavhandling');
     assert.ok(!/Anachronistic|alternative/i.test(doctoral.title), 'the main title, not the translated one');
+    // Some titles carry escaped HTML inside the XML (seen live for "röda rummet").
+    const marked = '<mods><titleInfo lang="swe"><title>Tre versioner av &lt;em&gt;Röda rummet &lt;/em&gt;på högstadiet&lt;em&gt;&lt;/em&gt;</title></titleInfo>'
+        + '<location><url displayLabel="fulltext" note="free">http://uu.diva-portal.org/smash/get/diva2:1391289/FULLTEXT01.pdf</url></location></mods>';
+    assert.equal(parseDivaMods(marked)[0].title, 'Tre versioner av Röda rummet på högstadiet', 'no tags in the title');
     console.log('DiVA parse: ok');
 }
 

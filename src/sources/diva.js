@@ -4,7 +4,7 @@
 // The first answer is a redirect that adds a window id and sets a session cookie; the cookie is carried along
 // (to diva-portal.org only) and at most a few hops are followed. Keyless, no published limits.
 import { langOf } from '../lang.js';
-import { decodeEntities } from '../entities.js';
+import { decodeEntities, stripHtml } from '../entities.js';
 
 const EXPORT = 'https://www.diva-portal.org/smash/export.jsf';
 const onDiva = u => { try { return /(^|\.)diva-portal\.org$/i.test(new URL(u).hostname); } catch { return false; } };
@@ -17,7 +17,9 @@ export function divaUrl(query, rows = 40) {
 }
 
 const tag = (xml, name) => { const m = xml.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`)); return m ? m[1] : ''; };
-const text = s => decodeEntities(decodeEntities(String(s || '').replace(/<[^>]+>/g, ''))).replace(/\s+/g, ' ').trim();
+// The XML escapes once; inside that, titles may carry HTML of their own (&lt;em&gt;Röda rummet&lt;/em&gt;), so tags
+// are cut again after the first decoding.
+const text = s => stripHtml(decodeEntities(String(s || '').replace(/<[^>]+>/g, '')));
 // Swedish names for the thesis kinds, as DiVA's own Swedish pages say them. DiVA splits doctoral and
 // licentiate theses into monographs and compilations (comprehensive...).
 const GENRES = {
