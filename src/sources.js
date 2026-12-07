@@ -104,10 +104,17 @@ async function orderedMirrors(service, staticList) {
     return rankMirrors(slumOrder(service, staticList), hostHealth);
 }
 
+// Some networks get a server's stock "Welcome to nginx!" page instead of LibGen (641 bytes on every mirror at
+// once, seen 2026-12-07). It is not an outage and not a bot check: nothing on this side gets past it, so the
+// source shows as blocked instead of "found nothing". jobs.js can use the same test on downloads.
+export const isPlaceholderPage = t => typeof t === 'string' && t.length < 2048 && /<title>\s*Welcome to nginx!?\s*<\/title>/i.test(t);
+const PLACEHOLDER_REASON = 'placeholder page instead of the site (refused for this network)';
+
 // Asks mirrors for the same page, `hedge` at a time, best first, and returns the first good response.
-// validate(text) returns true (good), 'challenged' (a bot check page, not an outage) or false.
+// validate(text) returns true (good), 'challenged' (a bot check page, not an outage), 'blocked' (the site
+// answers this network with a placeholder instead of itself) or false.
 // Slower requests are not cancelled, they just time out. Resolves { mirror, text }, or
-// { mirror: null, challengedAll } when none worked.
+// { mirror: null, challengedAll, blockedAll } when none worked.
 export function fetchFirstValid(mirrors, buildUrl, validate, { ms = 7000, hedge = 2, headers = {} } = {}) {
     const attempt = async m => {
         const t0 = Date.now(), host = m.replace(/^https:\/\//, '');
@@ -116,12 +123,13 @@ export function fetchFirstValid(mirrors, buildUrl, validate, { ms = 7000, hedge 
             const text = await res.text();
             const v = validate(text, res);
             if (v === true) noteHost(host, true, Date.now() - t0);
+            else if (v === 'blocked') noteHost(host, false, 0, PLACEHOLDER_REASON);
             else if (v !== 'challenged') noteHost(host, false, 0, `HTTP ${res.status}, ${text.length} bytes: ${text.slice(0, 120).replace(/\s+/g, ' ')}`);
             return { v, text };
         } catch (e) { noteHost(host, false, 0, `${e && e.name || 'error'} after ${Date.now() - t0}ms: ${String(e && e.message || e).slice(0, 80)}`); return { v: false }; }
     };
     return new Promise(resolve => {
-        let next = 0, active = 0, tried = 0, challenged = 0, done = false;
+        let next = 0, active = 0, tried = 0, challenged = 0, blocked = 0, done = false;
         const launch = () => {
             if (next >= mirrors.length) return false;
             const m = mirrors[next++];
@@ -131,11 +139,12 @@ export function fetchFirstValid(mirrors, buildUrl, validate, { ms = 7000, hedge 
                 if (done) return;
                 if (r.v === true) { done = true; return resolve({ mirror: m, text: r.text }); }
                 if (r.v === 'challenged') challenged++;
-                if (!launch() && active === 0) { done = true; resolve({ mirror: null, challengedAll: tried > 0 && challenged === tried }); }
+                if (r.v === 'blocked') blocked++;
+                if (!launch() && active === 0) { done = true; resolve({ mirror: null, challengedAll: tried > 0 && challenged === tried, blockedAll: tried > 0 && blocked === tried }); }
             });
             return true;
         };
-        if (!mirrors.length) return resolve({ mirror: null, challengedAll: false });
+        if (!mirrors.length) return resolve({ mirror: null, challengedAll: false, blockedAll: false });
         for (let i = 0; i < hedge && launch(); i++);
     });
 }
@@ -435,10 +444,11 @@ async function searchLibgen(query, mode) {
     const found = await fetchFirstValid(
         await orderedMirrors('libgen', LIBGEN_MIRRORS),
         m => `${m}/index.php?${params}`,
-        text => text.includes('tablelibgen'),
+        text => text.includes('tablelibgen') || (isPlaceholderPage(text) ? 'blocked' : false),
         { headers: { 'Cookie': 'covers=on' }, hedge: 3, ms: 15000 }
     );
-    if (!found.text) return [];
+    // Every mirror sent the placeholder: say so (runFullSearch reports the source as blocked), not "no results".
+    if (!found.text) return found.blockedAll ? Object.assign([], { unavailable: true, blocked: true }) : [];
     return parseLibgenTable(found.text, found.mirror);
 }
 
@@ -532,20 +542,25 @@ async function resolveLibgenLinks(results, topN = 8, skip = []) {
 
     const toResolve = results.slice(0, topN).filter(r => r.md5);
     await Promise.allSettled(toResolve.map(async r => {
+        let placeholders = 0;
         for (const adsMirror of adsMirrors) {
             try {
                 const adsUrl = `${adsMirror}/ads.php?md5=${r.md5.toLowerCase()}`;
-                const res = await get(adsUrl, 5000);
+                const t0 = Date.now(), res = await get(adsUrl, 5000);
                 if (!res.ok) continue;
                 const html = await res.text();
+                if (isPlaceholderPage(html)) { placeholders++; noteHost(adsMirror.replace(/^https:\/\//, ''), false, Date.now() - t0, PLACEHOLDER_REASON); continue; }
                 const keyMatch = html.match(/get\.php\?md5=[a-f0-9]+&(?:amp;)?key=([A-Za-z0-9]+)/i);
                 if (keyMatch) {
                     r.directUrl   = `${adsMirror}/get.php?md5=${r.md5.toLowerCase()}&key=${keyMatch[1]}`;
                     r.directReady = true;
+                    delete r.blocked;
                     break;
                 }
             } catch(e) { /* try next mirror */ }
         }
+        // Not a stale result: LibGen refuses this network. Callers (jobs.js) can tell the person why.
+        if (!r.directUrl && adsMirrors.length && placeholders === adsMirrors.length) r.blocked = true;
     }));
     return results;
 }
@@ -1873,7 +1888,7 @@ async function runFullSearch(query, mode, resolveTopN, env, onProgress, opts) {
             got[j.name] = norm(j.name, v);
             onProgress({ done: j.name, count, status, results: snapshot() });
         };
-        j.run.then(v => report(v, v.length, v.unavailable ? 'unavailable' : 'ok'), () => report([], 0, 'error'));
+        j.run.then(v => report(v, v.length, v.blocked ? 'blocked' : v.unavailable ? 'unavailable' : 'ok'), () => report([], 0, 'error'));
         return withDeadline(j.run, SEARCH_DEADLINE_MS, []).then(v => { report([], 0, 'timeout'); resolveSoon(j.name, v); return v; });
     }));
     const byName = {};

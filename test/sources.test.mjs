@@ -3,7 +3,7 @@
 // Each block tests one helper. When you add parsing or ranking code, add a block here.
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import worker, { parseFilesizeBytes, royallibUnitChar, get, withDeadline, withEdgeCache, rankMirrors, fetchFirstValid, scoreResult, tokenCoverage, currentUA, setUserAgentMode, BROWSER_UA, RAVE_UA, parseOpts, relevance, relevanceBand, interleaveGroups, isbnOf, libgenSearchParams, getResult, parseLibgenTable, parseLibgenTitleCell } from '../src/sources.js';
+import worker, { parseFilesizeBytes, royallibUnitChar, get, withDeadline, withEdgeCache, rankMirrors, fetchFirstValid, scoreResult, tokenCoverage, currentUA, setUserAgentMode, BROWSER_UA, RAVE_UA, parseOpts, relevance, relevanceBand, interleaveGroups, isbnOf, libgenSearchParams, getResult, parseLibgenTable, parseLibgenTitleCell, isPlaceholderPage, freshLibgenLink, sourceHealth } from '../src/sources.js';
 
 import fs from 'node:fs';
 import { LANGS, langOf } from '../src/sources.js';
@@ -239,6 +239,26 @@ console.log('All sources tests passed.');
     const article = parseLibgenTitleCell('<b><a href="series.php?id=12104">Journal of African Cultural Studies   </a><a href="edition.php?id=37686611"><i> 2006-jun vol. 18 iss. 1</i></a> pp.89—103</b><br><a href="edition.php?id=37686611">War and remembrance <i></i></a><br><a href="edition.php?id=37686611"><i><font color="green">DOI: 10.1080/13696850600750335</font></a></i>');
     assert.deepEqual([article.title, article.series, article.seriesIndex, article.doi], ['War and remembrance', 'Journal of African Cultural Studies', '', '10.1080/13696850600750335']);
     console.log('LibGen rows and title cells: ok');
+}
+
+// LibGen's "Welcome to nginx!" placeholder (what some networks get from every mirror) is told apart from an empty
+// search: the source is reported as blocked, not as "found nothing" or "needs a human", and links are not made.
+{
+    const page = fs.readFileSync(new URL('./fixtures/libgen-placeholder.html', import.meta.url), 'utf8');
+    assert.equal(isPlaceholderPage(page), true);
+    assert.equal(isPlaceholderPage('<html><title>Library Genesis</title><table id="tablelibgen"></table>'), false);
+    assert.equal(isPlaceholderPage(page + 'x'.repeat(3000)), false, 'a real page that mentions nginx is not the placeholder');
+    const realFetch = globalThis.fetch, asked = [];
+    globalThis.fetch = async url => { asked.push(String(url)); return new Response(page, { headers: { 'content-type': 'text/html' } }); };
+    try {
+        const res = await worker.fetch(new Request('http://x/search/all?q=orality+and+literacy&stream=1&sources=libgen'), {}, { waitUntil() {}, passThroughOnException() {} });
+        const lines = (await res.text()).trim().split('\n').map(l => JSON.parse(l));
+        assert.ok(asked.some(u => u.includes('/index.php?')), 'LibGen was asked');
+        assert.equal(lines.find(l => l.done === 'libgen').status, 'blocked');
+        assert.equal(sourceHealth.libgen.status, 'blocked');
+        assert.equal(await freshLibgenLink('9517d01e5ad25a72f9306c3a68cef5b0'), '', 'no download link from a placeholder ads.php');
+    } finally { globalThis.fetch = realFetch; }
+    console.log('LibGen placeholder: ok');
 }
 
 // A cached search answer outlives the result store, which keeps only the newest results: every answer, cached
