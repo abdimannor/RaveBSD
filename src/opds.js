@@ -134,6 +134,9 @@ function entryXml(i, f, saving) {
     const mime = f && f.isDir ? 'application/zip' : mimeOf(i.format) || 'application/octet-stream';
     const size = f ? (f.isDir ? zipSize(f.path, path.basename(f.path)) : i.size) : 0;
     const cover = coverFile(f);
+    // The button text in KOReader's download dialog; a folder of tracks arrives as one zip.
+    const fmt = String(i.format || '').toUpperCase();
+    const label = f && f.isDir ? `${fmt || 'Audio'} tracks (ZIP)` : fmt || 'Download';
     // Language and ISBN only when they are well formed: a reading app shows them, and a stray name is worse than none.
     const lang = /^[a-z]{2,3}$/.test(langOf(i.language)) ? langOf(i.language) : '';
     const isbn = String(i.isbn || '').replace(/[^0-9Xx]/g, '').toUpperCase();
@@ -146,7 +149,7 @@ function entryXml(i, f, saving) {
 ${author.map(a => `<author><name>${xml(a)}</name></author>`).join('\n')}
 ${lang ? `<dc:language>${xml(lang)}</dc:language>\n` : ''}${/^(\d{9}[\dX]|\d{13})$/.test(isbn) ? `<dc:identifier>urn:isbn:${isbn}</dc:identifier>\n` : ''}${/^\d{4}$/.test(String(i.year || '')) ? `<dc:issued>${xml(i.year)}</dc:issued>\n` : ''}<content type="text">${xml(about)}</content>
 ${cover ? `<link rel="http://opds-spec.org/image" href="/opds/cover/${xml(i.id)}" type="${cover.type}"/>
-<link rel="http://opds-spec.org/image/thumbnail" href="/opds/cover/${xml(i.id)}" type="${cover.type}"/>\n` : ''}${f && saving ? `<link rel="${REL_ACQ}" href="/files/${xml(i.id)}" type="${mime}"${size ? ` length="${Number(size) || 0}"` : ''} title="${xml(String(i.format || '').toUpperCase() || 'Download')}"/>\n` : ''}</entry>`;
+<link rel="http://opds-spec.org/image/thumbnail" href="/opds/cover/${xml(i.id)}" type="${cover.type}"/>\n` : ''}${f && saving ? `<link rel="${REL_ACQ}" href="/files/${xml(i.id)}" type="${mime}"${size ? ` length="${Number(size) || 0}"` : ''} title="${xml(label)}"/>\n` : ''}</entry>`;
 }
 
 // A whole feed. `links` beyond self/start/up/search are added by the caller (paging).

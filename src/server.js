@@ -10,7 +10,7 @@
 //   /browser/*                  the Verify view for Anna's Archive
 //   /opds, /opds/*              OPDS catalog of the shelf for reading apps (opds.js)
 // With a password on, everything except /health, the session routes and the page files needs a session
-// cookie; /api/v1/search takes an X-API-Key instead.
+// cookie; /api/v1/search takes an X-API-Key instead, and /opds and /files also take an account's HTTP Basic sign-in.
 // Environment: PORT (8080), DATA_DIR (./data), BOOKS_DIR, AUDIOBOOKS_DIR, API_KEY, USER_AGENT_MODE, ZLIB_*, MOBILISM_*.
 import http from 'node:http';
 import zlib from 'node:zlib';
