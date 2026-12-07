@@ -186,23 +186,27 @@ export function browserFetch(origin, path, init, blocked, cookie = '', { signal 
 // Every request the page makes, redirects included, may only reach public addresses (netguard's rule), so a
 // scraped link cannot point the server's browser at the owner's router. Playwright's page.route() is not asked
 // about redirects, so this uses Chromium's own request interception. guard(url) throws to refuse.
+// state.refused is only set for the page's own navigation and its redirects: an image or an ad frame that is
+// refused (a tracker a Pi-hole answers with 0.0.0.0, say) is blocked quietly and must not fail the download.
 // ponytail: Chromium looks the name up again itself (check-then-use, as in netguard), and frames running in
 // their own process are not covered.
 async function guardRequests(c, page, guard) {
-    const verdicts = new Map(); // host -> Promise<boolean>
+    const verdicts = new Map(); // scheme and host -> Promise<boolean>
     const state = { refused: '' };
     const cdp = await c.newCDPSession(page);
+    const top = await cdp.send('Page.getFrameTree').then(t => t.frameTree.frame.id, () => '');
     cdp.on('Fetch.requestPaused', async e => {
         let ok = false;
         try {
             const u = new URL(e.request.url);
             if (/^(blob|data):$/.test(u.protocol)) ok = true;
             else {
-                if (!verdicts.has(u.host)) verdicts.set(u.host, Promise.resolve().then(() => guard(u.href)).then(() => true, () => false));
-                ok = await verdicts.get(u.host);
+                const k = u.protocol + u.host;
+                if (!verdicts.has(k)) verdicts.set(k, Promise.resolve().then(() => guard(u.href)).then(() => true, () => false));
+                ok = await verdicts.get(k);
             }
         } catch (err) { ok = false; }
-        if (!ok && !state.refused) state.refused = e.request.url;
+        if (!ok && !state.refused && e.resourceType === 'Document' && (!top || e.frameId === top)) state.refused = e.request.url;
         cdp.send(ok ? 'Fetch.continueRequest' : 'Fetch.failRequest', ok ? { requestId: e.requestId } : { requestId: e.requestId, errorReason: 'AccessDenied' }).catch(() => {});
     });
     await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
@@ -250,7 +254,10 @@ export async function browserDownload(url, dest, { signal, onProgress, stallMs =
                 // An ordinary page that starts its download by script or a refresh gets a few seconds.
                 file = await Promise.race([dl, sleep(5000).then(() => null)]);
             } else if (file === 'aborted' && !guarded.refused) file = await Promise.race([dl, sleep(5000).then(() => null)]);
-            if (guarded.refused) return { ok: false, html: '', error: 'That link points inside a private network' };
+            if (guarded.refused) {
+                if (file && file.cancel) await file.cancel().catch(() => {});
+                return { ok: false, html: '', error: 'That link points inside a private network' };
+            }
             if (!file) return { ok: false, html: await htmlOf(page) };
             if (stop.aborted) { await file.cancel().catch(() => {}); return null; }
             keep = true;

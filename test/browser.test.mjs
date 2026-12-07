@@ -45,6 +45,7 @@ const server = http.createServer(async (req, res) => {
         return res.end();
     }
     if (u.pathname === '/file') { res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="Book.pdf"' }); return res.end(CHUNK); }
+    if (u.pathname === '/withad') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<html><head><title>Get</title></head><body><img src="http://tracker.test/x.png"><script>setTimeout(() => { location.href = "/file"; }, 400)</script></body></html>'); }
     if (u.pathname === '/redirect') { res.writeHead(302, { Location: `http://127.0.0.1:${port}/file` }); return res.end(); }
     if (u.pathname === '/challenge') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<html><head><title>Just a moment...</title></head><body><script src="https://challenges.cloudflare.com/x.js"></script></body></html>'); }
     res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<html><head><title>Search</title></head><body>results</body></html>');
@@ -67,6 +68,11 @@ r = await b.browserDownload(`${local}/redirect`, dest('redirect'), { guard: url 
 assert.equal(r.ok, false);
 assert.match(r.error || '', /private network/, 'the redirect is refused: ' + JSON.stringify(r));
 console.log('a redirect into the private network is refused: ok');
+
+// A refused image on the page (a tracker a Pi-hole sends to 0.0.0.0) is blocked, but the download goes on.
+r = await b.browserDownload(`${local}/withad`, dest('withad'), { guard: url => { if (new URL(url).hostname === 'tracker.test') throw new Error('private'); } });
+assert.equal(r.ok, true, 'a refused image does not fail the download: ' + JSON.stringify(r));
+console.log('a refused image on the page does not stop the download: ok');
 
 // A check for people comes back at once, named, with no waiting for it to clear.
 let t0 = Date.now();
