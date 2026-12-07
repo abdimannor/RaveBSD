@@ -146,6 +146,10 @@ assert.equal(e.type, 'failed');
 assert.ok(!asked.some(u => u.includes(KEY)), 'no API call with the key');
 assert.match(e.job.error, /^LibGen sends this network a placeholder page instead of the file\.$/, 'and no hint about a key the visitor cannot add: ' + e.job.error);
 settings.access.mode = 'private';
+// A key Anna's refused offers no Download button while LibGen fails.
+const { fastDownloadLink } = await import('../src/annas.js');
+await fastDownloadLink(md5('f'), KEY, 0, { check: () => {}, fetcher: async () => new Response('{"error":"Invalid secret key"}', { status: 401 }) });
+assert.equal(jobs.liveMarks({ role: 'admin' }, md5Result).linkType, 'page', 'a refused key cannot deliver');
 setCreds({});
 console.log('visitors never use the key: ok');
 
