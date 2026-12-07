@@ -107,6 +107,11 @@ let libgenBadUntil = 0;
 const LIBGEN_BAD_MS = 15 * 60e3;
 const libgenFailing = () => Date.now() < libgenBadUntil || ['blocked', 'unavailable'].includes((sourceHealth.libgen || {}).status);
 
+// A result whose only way down is its md5 (its link lookup failed). Whether that works depends on who asks: the
+// owner's member key is never spent on a visitor's download, so a visitor sees it as a page while LibGen fails.
+const md5Only = r => !r.magnet && r.source !== 'AudiobookBay' && !r.directUrl && !(RESOLVABLE.has(r.source) && !r._resolved) && !!r.md5 && MD5_SOURCES.has(r.source);
+const md5Link = me => (annasKey() && !isVisitor(me)) || !libgenFailing() ? 'direct' : 'page';
+
 const onShelfKeys = () => new Set(shelf.items.filter(i => !i.removedAt && !i.moved).map(i => key(i.kind, i.title, i.author)));
 let shelfKeys = onShelfKeys();
 export function decorateResult(r) {
@@ -115,7 +120,7 @@ export function decorateResult(r) {
     // copy, torrent file): reading every post per search got this server's address refused by the site.
     // A LibGen or Anna's result whose link lookup failed still downloads by its md5, when something can deliver it.
     r.linkType = r.magnet || r.source === 'AudiobookBay' ? 'magnet' : r.directUrl ? 'direct' : RESOLVABLE.has(r.source) && !r._resolved ? 'pending'
-        : r.md5 && MD5_SOURCES.has(r.source) && (annasKey() || !libgenFailing()) ? 'direct' : 'page';
+        : md5Only(r) ? md5Link(null) : 'page';
     return Object.assign(r, liveMarks(null, r));
 }
 // What changes after a search is cached (server.js puts it right on every answer): whether the book is on the
@@ -131,6 +136,7 @@ export function liveMarks(me, r) {
             ? singleFileAudiobook(t, bookOf(r)).replace(/\.[^.]*$/, '') + '/'
             : applyTemplate(t, bookOf(r), { tidy: settings.shelves.tidy }),
         jobId: job ? job.id : '',
+        ...(md5Only(r) ? { linkType: md5Link(me) } : {}),
     };
 }
 

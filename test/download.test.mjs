@@ -112,6 +112,10 @@ asked.length = 0;
 const KEY = 'member-secret-123';
 setCreds({ annas: { key: KEY } });
 assert.equal(jobs.decorateResult({ source: "Anna's Archive", md5: md5('d'), _resolved: true }).linkType, 'direct', 'a key makes an md5 downloadable');
+const md5Result = { source: "Anna's Archive", md5: md5('d'), _resolved: true };
+assert.equal(jobs.liveMarks({ role: 'visitor', vid: 'v'.repeat(24) }, md5Result).linkType, 'page', 'but not for a visitor, whose downloads never use the key');
+assert.equal(jobs.liveMarks({ role: 'admin' }, md5Result).linkType, 'direct');
+assert.equal(jobs.liveMarks({ role: 'visitor' }, { source: 'Library Genesis', directUrl: 'https://libgen.li/get.php?md5=x' }).linkType, undefined, 'results with a link are left as they are');
 site = (u) => {
     if (/libgen/.test(u.hostname)) return html(PLACEHOLDER);
     if (u.pathname === '/dyn/api/fast_download.json') {
