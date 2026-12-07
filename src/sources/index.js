@@ -4,5 +4,6 @@ import { registerSource } from '../registry.js';
 import libris from './libris.js';
 import litteraturbanken from './litteraturbanken.js';
 import diva from './diva.js';
+import openalex, { socarxiv } from './openalex.js';
 
-for (const s of [libris, litteraturbanken, diva]) registerSource(s);
+for (const s of [libris, litteraturbanken, diva, openalex, socarxiv]) registerSource(s);
