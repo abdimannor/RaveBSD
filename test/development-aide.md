@@ -11,7 +11,7 @@ Plain Node scripts using `node:assert`. No test framework, no network (the acces
 | `netguard.test.mjs` | Private, loopback, link-local, carrier-grade NAT and IPv6 forms are refused; public addresses pass (`src/netguard.js`). |
 | `zip.test.mjs` | A folder zipped by `zipFolder` unpacks with `extractZip`, and an entry naming a path outside the folder is skipped (`src/zip.js`). |
 | `access.test.mjs` | The three access modes end to end: who may reach which route, sign-in, visitors' own shelves, shared copies, quotas and expiry. |
-| `opds.test.mjs` | The OPDS catalog (`src/opds.js`) on throwaway servers with a fake shelf: every feed is well-formed XML (a small checker in the file, tested on bad samples too), MIME types per format, escaping, covers, paging, authors, search, ETags, HEAD, and Basic sign-in per mode (and that it opens nothing outside `/opds` and `/files`). |
+| `opds.test.mjs` | The OPDS catalog (`src/opds.js`) on throwaway servers with a fake shelf: every feed is well-formed XML (a small checker in the file, tested on bad samples too), MIME types per format, escaping, covers, paging, authors, search, ETags, HEAD, and Basic sign-in per mode (and that it opens nothing outside `/opds` and `/files`, and that a remembered sign-in ends with a new password, a removed account or a mode change). |
 
 ## How the tests are written
 

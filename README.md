@@ -156,6 +156,7 @@ The shelf is also an OPDS 1.2 catalog at `http://<your server>:8080/opds`. Add t
 - With a password on, the app signs in with your RaveBSD username and password (the app asks when you add the catalog). Admins and, in Friends and family, every account can sign in. In Public mode only admins can, since visitors have no account.
 - Just me without a password needs no sign-in, and answers to the same addresses as the page (see below).
 - The password only opens the catalog and the books' files, never the rest of RaveBSD. Without HTTPS it crosses your network readable, so outside your home use it through Tailscale or HTTPS.
+- A reading app (or a browser you typed the password into at `/opds`) keeps the password, so neither "Sign out" nor "Sign out everywhere" shuts it out of the catalog. For a lost e-reader, change that account's password.
 - If saving to devices is switched off in the admin panel, the catalog can be browsed but not downloaded from.
 - Apps that cannot open a format (an audiobook in KOReader, for example) list the book without a download button.
 
