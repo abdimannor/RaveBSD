@@ -3,7 +3,7 @@
 // Each block tests one helper. When you add parsing or ranking code, add a block here.
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import worker, { parseFilesizeBytes, royallibUnitChar, get, withDeadline, withEdgeCache, rankMirrors, fetchFirstValid, scoreResult, tokenCoverage, currentUA, setUserAgentMode, BROWSER_UA, RAVE_UA, parseOpts, relevance, relevanceBand, interleaveGroups, isbnOf, libgenSearchParams, getResult, parseLibgenTable, parseLibgenTitleCell, isPlaceholderPage, freshLibgenLink, sourceHealth, parseZlibCards, zlibPageState } from '../src/sources.js';
+import worker, { parseFilesizeBytes, royallibUnitChar, get, withDeadline, withEdgeCache, rankMirrors, fetchFirstValid, scoreResult, tokenCoverage, currentUA, setUserAgentMode, BROWSER_UA, RAVE_UA, parseOpts, relevance, relevanceBand, interleaveGroups, isbnOf, libgenSearchParams, getResult, parseLibgenTable, parseLibgenTitleCell, isPlaceholderPage, freshLibgenLink, sourceHealth, parseZlibCards, zlibPageState, parseRoyalLibFormats, iaEbookFormat, iaPickEbookFile } from '../src/sources.js';
 
 import fs from 'node:fs';
 import { LANGS, langOf } from '../src/sources.js';
@@ -280,6 +280,41 @@ console.log('All sources tests passed.');
     assert.equal(zlibPageState('<div id="searchResultBox"><div class="notFound">On your request nothing has been found</div></div>'), 'solved');
     assert.equal(zlibPageState('<html><body></body></html>'), 'loading');
     console.log('Z-Library cards: ok');
+}
+
+// RoyalLib: every format link ends in .zip, but EPUB arrives as the .epub itself and the others zipped, so only
+// those are marked for unpacking. EPUB is preferred.
+{
+    const page = fs.readFileSync(new URL('./fixtures/royallib-book.html', import.meta.url), 'utf8');
+    const formats = parseRoyalLibFormats(page);
+    assert.deepEqual(formats.map(f => f.format), ['epub', 'fb2', 'doc', 'rtf', 'txt', 'html']);
+    assert.deepEqual(formats[0], { format: 'epub', url: 'https://royallib.com/get/epub/Tolkien_John/The_Hobbit.zip', filesize: 1852e3, zipped: false });
+    assert.equal(formats[1].zipped, true);
+    assert.equal(formats[1].filesize, 1683e3);
+    // Without EPUB the next format is taken, zipped. A direct link to the file itself is taken as it is.
+    assert.deepEqual(parseRoyalLibFormats(page.replace(/<span class="bv-fmt"><a href="\/\/royallib\.com\/get\/epub\/[\s\S]*?<\/span><\/span>/, ''))[0].format, 'fb2');
+    const direct = parseRoyalLibFormats('<div class="bv-dl-h">x</div><span class="bv-fmt"><a href="//royallib.com/get/fb2/A/B.fb2">FB2</a><span class="bv-sz">(10 Кб)</span></span><div class="bv-side">');
+    assert.deepEqual(direct, [{ format: 'fb2', url: 'https://royallib.com/get/fb2/A/B.fb2', filesize: 10e3, zipped: false }]);
+    assert.deepEqual(parseRoyalLibFormats('<html>no downloads</html>'), []);
+    console.log('RoyalLib formats: ok');
+}
+
+// Internet Archive: the search and the download agree on the format, and OCR dumps (_djvu.txt) are never the book.
+{
+    // A live item (ERIC_ED348652): a Text PDF, its DjVu, and the archive's OCR outputs.
+    const eric = ['ERIC_ED348652.djvu', 'ERIC_ED348652.pdf', 'ERIC_ED348652_abbyy.gz', 'ERIC_ED348652_djvu.txt', 'ERIC_ED348652_djvu.xml', 'ERIC_ED348652_jp2.zip', '__ia_thumb.jpg'].map(name => ({ name, size: '492093' }));
+    assert.equal(iaPickEbookFile(eric).file.name, 'ERIC_ED348652.pdf');
+    assert.equal(iaEbookFormat(['Abbyy GZ', 'DjVu', 'DjVuTXT', 'Djvu XML', 'Single Page Processed JP2 ZIP', 'Text PDF']), 'pdf');
+    // Only OCR text: no book file, and the search does not call it a text book either.
+    assert.equal(iaPickEbookFile([{ name: 'x_djvu.txt' }, { name: 'x_chocr.html.gz' }, { name: 'x_hocr.html' }]), null);
+    assert.equal(iaEbookFormat(['DjVuTXT', 'OCR Search Text', 'chOCR', 'hOCR']), '');
+    // PDF and MOBI: both sides pick MOBI (the search used to say mobi while the download took the PDF).
+    assert.equal(iaPickEbookFile([{ name: 'b.pdf' }, { name: 'b.mobi' }]).format, 'mobi');
+    assert.equal(iaEbookFormat(['Text PDF', 'Kindle']), 'mobi');
+    assert.equal(iaEbookFormat(['EPUB', 'Text PDF']), 'epub');
+    // A plain text upload still counts.
+    assert.deepEqual([iaPickEbookFile([{ name: 'poems.txt' }]).format, iaEbookFormat(['Text'])], ['txt', 'txt']);
+    console.log('Internet Archive formats: ok');
 }
 
 // A cached search answer outlives the result store, which keeps only the newest results: every answer, cached

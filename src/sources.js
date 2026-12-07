@@ -569,15 +569,26 @@ async function resolveLibgenLinks(results, topN = 8, skip = []) {
 // The site's live search only matches the start of a title (the query "hobbit" misses "The Hobbit"), so we
 // POST the real search page instead. It lists titles and authors but no downloads, so
 // resolveRoyalLibLinks() opens each book page for its formats, sizes and cover (same two steps as LibGen).
+// Since late 2026 the POST answers 303 back to /search/ and keeps the query in the session, so the redirect is
+// followed by hand with the session cookie (fetch drops cookies on redirects, and the page came back empty).
 async function searchRoyalLib(query, mode) {
     if (mode === 'audiobooks') return [];
     try {
-        const res = await get('https://royallib.com/search/', 7000, {
+        const post = await get('https://royallib.com/search/', 7000, {
             'Content-Type': 'application/x-www-form-urlencoded',
         }, {
             method: 'POST',
             body: `to=result&q=${encodeURIComponent(query)}`,
+            redirect: 'manual',
         });
+        let res = post;
+        if (post.status >= 300 && post.status < 400) {
+            if (post.body) post.body.cancel().catch(() => {});
+            const next = new URL(post.headers.get('location') || '/search/', 'https://royallib.com/search/');
+            if (next.origin !== 'https://royallib.com') return [];
+            const cookie = (post.headers.getSetCookie ? post.headers.getSetCookie() : []).map(c => c.split(';')[0]).join('; ');
+            res = await get(next.href, 7000, cookie ? { Cookie: cookie } : {});
+        }
         if (!res.ok) return [];
         const html = await res.text();
 
@@ -618,6 +629,28 @@ export function royallibUnitChar(cyrillic) {
     return c === 'м' ? 'm' : c === 'г' ? 'g' : 'k';
 }
 
+// The formats a RoyalLib book page lists, best first: [{ format, url, filesize, zipped }]. Every link ends in .zip,
+// but not every file comes zipped: EPUB arrives as the .epub itself, FB2, TXT and the rest as one file inside a
+// zip ("... .fb2.zip", checked 2026-12-07). zipped says so, for the download to unpack. A plain link to the file
+// (/get/epub/Author/Title.epub) is taken as it is.
+export function parseRoyalLibFormats(html) {
+    // The format spans come after the bv-dl-h label (not inside it), so the block ends at the next section,
+    // bv-side, instead of the first </div>.
+    const dlStart = html.indexOf('bv-dl-h');
+    if (dlStart === -1) return [];
+    let dlEnd = html.indexOf('bv-side', dlStart);
+    if (dlEnd === -1) dlEnd = dlStart + 3000;
+    const found = {};
+    const fmtRe = /href="(?:https?:)?(?:\/\/royallib\.com)?(\/get\/([a-z0-9]+)\/[^"]+\.([a-z0-9]+))"[^>]*>[^<]*<\/a>\s*<span class="bv-sz">\(([\d.]+)\s*([^)]+)\)/g;
+    let fm;
+    while ((fm = fmtRe.exec(html.slice(dlStart, dlEnd)))) {
+        const [, href, fmt, ext, sizeNum, unit] = fm;
+        if (ext !== 'zip' && ext !== fmt) continue;
+        found[fmt] = { format: fmt, url: `https://royallib.com${href}`, filesize: parseFilesizeBytes(sizeNum, royallibUnitChar(unit)), zipped: ext === 'zip' && fmt !== 'epub' };
+    }
+    return ROYALLIB_FORMAT_PREFS.filter(f => found[f]).map(f => found[f]);
+}
+
 // Every format link on a book page answers 200, even for formats that do not exist (the "error" is an
 // HTML page). So directUrl is only set from formats actually listed on the book's page, never guessed.
 async function resolveRoyalLibLinks(results, topN = 8) {
@@ -628,30 +661,8 @@ async function resolveRoyalLibLinks(results, topN = 8) {
             if (!res.ok) return;
             const html = await res.text();
 
-            // The format spans come after the bv-dl-h label (not inside it), so the block ends at the
-            // next section, bv-side, instead of the first </div>.
-            const dlStart = html.indexOf('bv-dl-h');
-            if (dlStart !== -1) {
-                let dlEnd = html.indexOf('bv-side', dlStart);
-                if (dlEnd === -1) dlEnd = dlStart + 3000;
-                const dlBlock = html.slice(dlStart, dlEnd);
-                const found = {};
-                const fmtRe = /href="(?:\/\/royallib\.com)?(\/get\/([a-z0-9]+)\/[^"]+\.zip)"[^>]*>[^<]*<\/a><span class="bv-sz">\(([\d.]+)\s*([^)]+)\)/g;
-                let fm;
-                while ((fm = fmtRe.exec(dlBlock))) {
-                    const [, href, fmt, sizeNum, unit] = fm;
-                    found[fmt] = { href, sizeNum, unit };
-                }
-                for (const fmt of ROYALLIB_FORMAT_PREFS) {
-                    if (found[fmt]) {
-                        r.directUrl   = `https://royallib.com${found[fmt].href}`;
-                        r.format      = fmt;
-                        r.directReady = true;
-                        r.filesize    = parseFilesizeBytes(found[fmt].sizeNum, royallibUnitChar(found[fmt].unit));
-                        break;
-                    }
-                }
-            }
+            const [best] = parseRoyalLibFormats(html);
+            if (best) Object.assign(r, { directUrl: best.url, format: best.format, directReady: true, filesize: best.filesize, ...(best.zipped ? { zipped: true } : {}) });
 
             const coverMatch = html.match(/class="bv-cover"[^>]*src="(\/\/[^"]+)"/);
             if (coverMatch) {
@@ -827,17 +838,15 @@ async function searchArchive(query, mode) {
         // No fallback to formats[0]: the format field lists every file in the item (liner notes,
         // torrents, thumbnails), so the first entry often showed the wrong type. Leave it blank and
         // resolveArchiveLinks() below fills in the real one.
-        const preferred = mode === 'audiobooks'
-            ? ['MP3', 'VBR MP3', '128Kbps MP3', '64Kbps MP3', 'Ogg Vorbis', 'FLAC']
-            : ['EPUB', 'MOBI', 'PDF', 'Text', 'DjVu'];
+        const preferred = ['MP3', 'VBR MP3', '128Kbps MP3', '64Kbps MP3', 'Ogg Vorbis', 'FLAC'];
         return docs.map(doc => {
             const formats = Array.isArray(doc.format) ? doc.format : [doc.format].filter(Boolean);
-            const best = preferred.find(f => formats.some(df => df && df.toLowerCase().includes(f.toLowerCase())));
+            const audio = mode === 'audiobooks' && preferred.find(f => formats.some(df => df && df.toLowerCase().includes(f.toLowerCase())));
             return {
                 title:       doc.title || 'Unknown Title',
                 author:      Array.isArray(doc.creator) ? doc.creator.join(', ') : (doc.creator || ''),
                 year:        String(doc.year || ''),
-                format:      best ? best.toLowerCase() : '',
+                format:      mode === 'audiobooks' ? (audio ? audio.toLowerCase() : '') : iaEbookFormat(formats),
                 filesize:    0,
                 language:    Array.isArray(doc.language) ? doc.language[0] : (doc.language || ''),
                 source:      'Internet Archive',
@@ -852,7 +861,31 @@ async function searchArchive(query, mode) {
 
 // Turns an Internet Archive /details/ item into a direct /download/ file URL. The metadata endpoint
 // lists every file in the item, and we pick the best one for the mode (ebook or audio formats).
-const IA_EBOOK_EXTS = ['epub', 'pdf', 'mobi', 'azw3', 'djvu', 'txt'];
+// One order for ebooks, used by the search (from the item's format names) and the resolve (from its files),
+// so a result listed as one format downloads as that format.
+const IA_EBOOK_EXTS = ['epub', 'mobi', 'azw3', 'pdf', 'djvu', 'txt'];
+// The archive's own derivatives that are not the book: OCR text dumps (_djvu.txt), OCR layers (_chocr, _hocr),
+// page data. A plain .txt is a book only when someone uploaded it as one.
+const IA_NOT_BOOK = /_djvu\.txt$|_djvu\.xml$|_(?:ch|h)ocr|_abbyy|_page_numbers|_hocr_pageindex|_meta\.|_files\.|_scandata/i;
+// IA's format names ("Text PDF", "DjVuTXT", "Kindle"...) as a file extension, '' for derivatives that are not the book.
+const iaFormatExt = f => {
+    const n = String(f || '').toLowerCase();
+    if (/djvutxt|hocr|chocr|abbyy|ocr|page numbers|scandata/.test(n)) return '';
+    if (/epub/.test(n)) return 'epub';
+    if (/mobi|kindle/.test(n)) return 'mobi';
+    if (/azw3/.test(n)) return 'azw3';
+    if (/pdf/.test(n)) return 'pdf';
+    if (/djvu/.test(n)) return 'djvu';
+    return n === 'text' || n === 'plain text' || n === 'txt' ? 'txt' : '';
+};
+export const iaEbookFormat = formats => { const have = new Set((formats || []).map(iaFormatExt)); return IA_EBOOK_EXTS.find(e => have.has(e)) || ''; };
+// The file an ebook result downloads, best format first; null when the item holds no book file.
+export function iaPickEbookFile(files) {
+    const ext = f => ((f.name || '').toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
+    const books = (files || []).filter(f => f.name && IA_EBOOK_EXTS.includes(ext(f)) && !IA_NOT_BOOK.test(f.name));
+    for (const e of IA_EBOOK_EXTS) { const f = books.find(b => ext(b) === e); if (f) return { file: f, format: e }; }
+    return null;
+}
 const IA_AUDIO_EXTS = ['mp3', 'm4b', 'm4a', 'flac'];
 
 // "13 h 6 min" from seconds; also used for LibriVox.
@@ -878,7 +911,6 @@ function iaAudioBook(identifier, files) {
 }
 
 async function resolveArchiveLinks(results, mode, topN = 10) {
-    const exts = mode === 'audiobooks' ? IA_AUDIO_EXTS : IA_EBOOK_EXTS;
     const toResolve = results.slice(0, topN).filter(r => r.identifier);
     await Promise.allSettled(toResolve.map(async r => {
         try {
@@ -894,16 +926,13 @@ async function resolveArchiveLinks(results, mode, topN = 10) {
                 if (book.bitrate) r.bitrate = book.bitrate;
                 return;
             }
-            let best = null;
-            for (const ext of exts) {
-                best = files.find(f => (f.name || '').toLowerCase().endsWith('.' + ext));
-                if (best) break;
-            }
-            if (best) {
-                r.directUrl   = `https://archive.org/download/${r.identifier}/${encodeURIComponent(best.name)}`;
+            if (mode === 'audiobooks') return;
+            const pick = iaPickEbookFile(files);
+            if (pick) {
+                r.directUrl   = `https://archive.org/download/${r.identifier}/${encodeURIComponent(pick.file.name)}`;
                 r.directReady = true;
-                if (!r.format) r.format = best.name.split('.').pop().toLowerCase();
-                const size = parseInt(best.size);
+                r.format      = pick.format; // the file's own, even when the search guessed another
+                const size = parseInt(pick.file.size);
                 if (size > 0) r.filesize = size;
             }
         } catch(e) { /* leave downloadUrl pointing at the /details/ page */ }
