@@ -18,6 +18,7 @@ import * as qbit from './qbit.js';
 import { vpnBlocks } from './vpn.js';
 import { listFiles, extractZip } from './zip.js';
 import { fetchPublic, readCapped, assertPublicUrl } from './netguard.js';
+import { REGISTRY_UA } from './registry.js';
 import { browserAvailable, browserDownload } from './browser.js';
 import { fastDownloadLink, annasUsable, annasQuota, redact, SERVERS as ANNAS_SERVERS } from './annas.js';
 
@@ -458,7 +459,9 @@ async function runDirect(j) {
             if (!/^https?:\/\//i.test(url)) throw new Error('Not a web link');
             // Z-Library's guest /dl/ links always sit behind its bot check, so they go straight to the browser.
             if (!(isZlibGuestLink(url) && await browserAvailable())) {
-                try { res = await fetchPublic(url, { signal: ctrl.signal, headers: { 'User-Agent': currentUA(), Accept: '*/*' } }); }
+                // Wikimedia's export service challenges a borrowed browser name and serves a client that says who it is.
+                const ua = url.startsWith('https://ws-export.wmcloud.org/') ? REGISTRY_UA : currentUA();
+                try { res = await fetchPublic(url, { signal: ctrl.signal, headers: { 'User-Agent': ua, Accept: '*/*' } }); }
                 catch (e) { if (!(/kept redirecting/.test(e.message) && await browserAvailable())) throw e; }
                 stall();
             }
